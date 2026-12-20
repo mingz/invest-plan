@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>知衡 · 投资计划工作台</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+    <symbol id="up" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></symbol>
+    <symbol id="pen" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L21 7a1.5 1.5 0 000-2l-2-2a1.5 1.5 0 00-2 0L4 16zm10-10 4 4"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 119 10 9 9 0 01-8-5M3 5v6h6M12 7v5l3 2"/></symbol>
+    <symbol id="wave" viewBox="0 0 24 24"><path d="M2 13h5l4-10 4 18 3-8h4"/></symbol>
+    <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M3 10a9 9 0 119 11 9 9 0 01-8-5M3 4v6h6"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+    <symbol id="i518880" viewBox="0 0 24 24"><path d="M8 10l2-5h4l2 5zM2 19l2-6h5l2 6zm11 0 2-6h5l2 6z"/></symbol>
+    <symbol id="iUS13W" viewBox="0 0 24 24"><path d="M2 9h20L12 3zM5 12v5m5-5v5m4-5v5m5-5v5M3 20h18"/></symbol>
+    <symbol id="i510300" viewBox="0 0 24 24"><path d="M4 20V10h5v10m0-11V5l6-2v17m0-9h5v9M2 20h20"/></symbol>
+    <symbol id="i513500" viewBox="0 0 24 24"><path d="M4 20v-5m6 5v-9m6 9v-6M3 10l6-5 5 4 7-6m-5 0h5v5"/></symbol>
+    <symbol id="i513100" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+    <symbol id="i510500" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap between">
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" fill="#007e6a" rx="10"/>
+          <path d="M8 24v-5l5-4v9zm8 0V13l5-4v15zm8 0V12l5-4v16z" fill="#fff"/>
+          <path d="M8 28h21" stroke="#81e0bd" stroke-width="2.3" stroke-linecap="round"/>
+        </svg>
+        知衡<span>投资计划工作台</span>
+      </div>
+      <nav>
+        <button class="plain" id="guide"><svg><use href="#book"/></svg>数据说明</button>
+        <button id="load"><svg><use href="#up"/></svg>导入<span>计划</span></button>
+        <input type="file" id="file" accept=".md,.markdown,text/markdown" hidden>
+        <button id="save" class="primary" disabled><svg><use href="#down"/></svg>导出<span>计划</span></button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="between heading">
+      <h1><button id="rename" class="plain" title="修改计划名称"><span id="name">年度投资计划</span><svg><use href="#pen"/></svg></button></h1>
+      <div class="controls">
+        <div class="switch" id="modes">
+          <button data-mode="history" aria-pressed="true"><svg><use href="#history"/></svg>历史回测</button>
+          <button data-mode="scenario" aria-pressed="false"><svg><use href="#wave"/></svg>情景模拟</button>
+        </div>
+        <button id="dates"><svg><use href="#calendar"/></svg><span id="period"></span><svg class="chevron"><use href="#arrow"/></svg></button>
+      </div>
+    </section>
+    <p id="notice" role="status" hidden></p>
+    <noscript>此工作台需要启用 JavaScript。</noscript>
+    <div class="grid">
+      <section class="card allocation">
+        <div class="between"><h2>资产配置</h2><button id="resetPlan" class="plain"><svg><use href="#reset"/></svg>重置示例</button></div>
+        <label class="capital">投资本金<span>¥<input id="amount" inputmode="decimal" aria-label="投资本金（人民币元）"></span></label>
+        <div class="between split"><span id="sum"></span><button class="link" id="equal">等权分配</button></div>
+        <div id="bar" aria-hidden="true"></div>
+        <div id="items"></div>
+        <button id="add"><svg><use href="#plus"/></svg>添加标的</button>
+      </section>
+      <section class="card performance">
+        <div id="waiting" role="status">正在读取本地行情…</div>
+        <div id="result" hidden>
+          <div class="between summary"><h2 id="summary"></h2><span id="range"></span></div>
+          <div id="metrics"></div>
+          <div class="between chart-heading">
+            <div class="legend"><strong id="legend"></strong><span id="baseline"></span></div>
+            <div class="switch" id="series">
+              <button data-series="value" aria-pressed="true">总资产</button>
+              <button data-series="rate" aria-pressed="false">收益率</button>
+              <button data-series="dd" aria-pressed="false">回撤</button>
+            </div>
+          </div>
+          <div id="chart">
+            <canvas id="line" tabindex="0" role="img" aria-label="按左右方向键逐日查看"></canvas>
+            <div id="tooltip" hidden></div>
+          </div>
+          <button id="note" class="plain"><svg><use href="#info"/></svg><span></span></button>
+        </div>
+      </section>
+    </div>
+    <section class="card details" id="details" hidden>
+      <div class="between table-top">
+        <div id="tabs">
+          <button data-tab="positions" aria-pressed="true">标的明细</button>
+          <button data-tab="trades" aria-pressed="false">交易记录 <span id="count"></span></button>
+        </div>
+        <select id="filter" aria-label="按标的筛选交易" hidden></select>
+        <span id="unit">金额单位：人民币元</span>
+      </div>
+      <div class="scroll"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+      <p id="footnote"></p>
+    </section>
+    <footer>仅供模拟，不构成投资建议。计划在本机计算，请导出 Markdown 保存。</footer>
+  </main>
+  <dialog id="modal" aria-labelledby="dialogTitle">
+    <form id="editor">
+      <div class="between"><h2 id="dialogTitle"></h2><button class="plain" type="button" id="closeModal" aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+      <div id="fields"></div>
+      <p id="error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="remove" class="plain">移除标的</button>
+        <button type="button" id="cancel">取消</button>
+        <button class="primary" id="confirm">保存</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,332 @@
+import { example, position, funds, strategies, paths, years, months, total, rule, money, percent,
+  simulate, validateItem, markdown, parsePlan } from './plan.mjs';
+import { plot } from './chart.mjs';
+
+const $ = id => document.getElementById(id);
+const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
+const mark = code => `<span class="mark" style="--color:${funds[code][2]}">${icon('i' + code)}</span>`;
+const signed = n => `<span class="${n >= 0 ? 'gain' : 'loss'}">${n > 0 ? '+' : ''}${money(n)}</span>`;
+const rate = n => `<span class="${n >= 0 ? 'gain' : 'loss'}">${percent(n)}</span>`;
+const options = (entries, value) => Object.entries(entries).map(([k, label]) =>
+  `<option value="${k}" ${k === String(value) ? 'selected' : ''}>${label}</option>`).join('');
+const select = (id, label, entries, value) => `<label>${label}<select name="${id}">${options(entries, value)}</select></label>`;
+const number = (id, label, value) => `<label>${label}<input type="number" name="${id}" step="any" required value="${value}"></label>`;
+const codeLabels = items => Object.fromEntries(items.map(i => [i.code, funds[i.code][0]]));
+const loaded = new Map();
+let plan = example(), result, tab = 'positions', series = 'value', revision = 0;
+const selectedYear = { history: 2025, scenario: new Date().getFullYear() + 1 };
+
+function toggle(id, key, value) {
+  for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset[key] === value);
+}
+
+function notice(message = '') {
+  $('notice').textContent = message;
+  $('notice').hidden = !message;
+}
+
+async function quotes(p) {
+  if (p.mode === 'scenario' || loaded.has(p.year)) return;
+  const response = await fetch(`./data/${p.year}.json`);
+  if (!response.ok) throw new Error(`无法读取 ${p.year} 年行情（HTTP ${response.status}）`);
+  loaded.set(p.year, await response.json());
+}
+
+function allocation() {
+  const sum = total(plan.items);
+  $('sum').innerHTML = `已配置 <b class="${sum === 100 ? 'gain' : 'loss'}">${Number.isFinite(sum) ? sum : '—'}%</b>`;
+  $('bar').innerHTML = plan.items.map(i => `<i style="background:${funds[i.code][2]};flex:${Math.max(0, i.weight) || 0}"></i>`).join('') +
+    (sum < 100 ? `<i style="flex:${100 - sum}"></i>` : '');
+}
+
+function config() {
+  const scenario = plan.mode === 'scenario';
+  document.body.classList.toggle('scenario', scenario);
+  $('name').textContent = plan.name;
+  toggle('modes', 'mode', plan.mode);
+  $('period').textContent = `${plan.year} 年 · ${months(plan) === 12 ? '全年' : `${plan.from}–${plan.to} 月`}`;
+  $('amount').value = Number.isFinite(plan.amount) ? plan.amount.toLocaleString('en-US', { maximumFractionDigits: 10 }) : '';
+  $('items').innerHTML = plan.items.map((i, k) => {
+    const desc = i.strategy === 'monthly' ? `每月定投 1/${i.installments || months(plan)}` :
+      i.strategy === 'grid' ? `涨 ${i.rise}% 卖 · 跌 ${i.fall}% 买` : '一次买入';
+    return `<div class="asset">
+      <button class="edit plain" data-edit="${k}" title="${rule(i, plan)}">
+        ${mark(i.code)}<span>${funds[i.code][0]}<small>${desc}</small>
+        ${scenario ? `<small class="scenario-path">${paths[i.path]} ${percent(i.change / 100)}</small>` : ''}</span>
+      </button>
+      <label class="weight"><input aria-label="${funds[i.code][0]}配置比例" inputmode="decimal" data-weight="${k}" value="${Number.isFinite(i.weight) ? i.weight : ''}">%</label>
+      <button class="plain more" data-edit="${k}" aria-label="编辑${funds[i.code][0]}策略">${icon('arrow')}</button>
+    </div>`;
+  }).join('');
+  $('add').disabled = plan.items.length === Object.keys(funds).length;
+  const filter = $('filter').value;
+  $('filter').innerHTML = `<option value="">全部标的</option>` + options(codeLabels(plan.items), filter);
+}
+
+function unavailable(message) {
+  result = null;
+  $('waiting').hidden = false;
+  $('waiting').textContent = message;
+  $('save').disabled = $('result').hidden = $('details').hidden = true;
+}
+
+function show(r) {
+  result = r;
+  const history = plan.mode === 'history';
+  $('save').disabled = $('result').hidden = $('details').hidden = false;
+  $('waiting').hidden = true;
+  $('summary').innerHTML = history ? '回测概览' : '情景概览 <small>假设 · 非历史</small>';
+  $('range').textContent = `${r.curve[0].date}  至  ${r.curve.at(-1).date}`.replaceAll('-', '.');
+  $('metrics').innerHTML = [
+    ['期末总资产 (元)', money(r.value)], ['累计收益 (元)', signed(r.profit)],
+    ['区间收益率', rate(r.rate)], ['最大回撤', `<span class="loss">${percent(r.drawdown)}</span>`],
+  ].map(([label, value]) => `<div>${label}<strong>${value}</strong></div>`).join('');
+  $('note').querySelector('span').textContent = history ?
+    '采用 ETF 日净值与 13 周美债滚动估值，含闲置现金。查看口径' :
+    '非历史行情。点击标的可调整假设涨跌幅及走势。';
+  $('count').textContent = r.trades.length;
+  chart();
+  table();
+}
+
+function chart() {
+  toggle('series', 'series', series);
+  $('legend').textContent = { value: '组合总资产', rate: '组合收益率', dd: '组合回撤' }[series];
+  $('baseline').hidden = series === 'dd';
+  $('baseline').textContent = series === 'value' ? '初始本金' : '零收益线';
+  plot(result, series, plan.amount);
+}
+
+function table() {
+  toggle('tabs', 'tab', tab);
+  const positions = tab === 'positions';
+  $('filter').hidden = positions;
+  $('unit').hidden = !positions;
+  const labels = positions ? ['投资标的', '配置比例', '初始预算', '持仓市值', '可用现金', '应收分红', '期末资产', '累计收益', '收益率'] :
+    ['成交 / 除息日', '投资标的', '操作', '触发原因', '成交价 / 每份息', '份额', '金额', '可用现金'];
+  $('head').innerHTML = `<tr>${labels.map(s => `<th>${s}</th>`).join('')}</tr>`;
+  const name = code => `<span class="symbol">${mark(code)}${funds[code][0]}</span>`;
+  const filter = $('filter').value;
+  const rows = positions ? result.holdings.map((h, k) => [
+    name(h.code), `${plan.items[k].weight}%`, money(h.budget), money(h.price * h.units),
+    money(h.cash), money(h.payouts), money(h.value), signed(h.value - h.budget), rate(h.value / h.budget - 1),
+  ]) : result.trades.filter(t => !filter || t.code === filter).map(t => [
+    t.date, name(t.code), `<b class="tag ${t.type === '卖出' ? 'sell' : ''}">${t.type}</b>`,
+    t.reason + (t.signal ? `<small>${t.signal.date} · ${percent(t.signal.move / 100)}<br>${t.reference.toFixed(4)} → ${t.signal.price.toFixed(4)}</small>` : ''),
+    t.price.toFixed(4), t.units.toFixed(4), money(t.amount), money(t.cash),
+  ]);
+  $('body').innerHTML = rows.map(row => `<tr>${row.map(s => `<td>${s}</td>`).join('')}</tr>`).join('');
+  $('footnote').textContent = positions ? '期末资产包含持仓市值、可用现金和应收分红。各项收益率以各自初始预算计算。' :
+    '金额单位为元。触发原因下列出信号日、相对涨跌及参考价 → 信号价；下一报价日成交。分红列示除息前份额，不计入可用现金。';
+  $('details').classList.toggle('transactions', !positions);
+}
+
+function compute() {
+  revision++;
+  allocation();
+  try {
+    show(simulate(plan, loaded.get(plan.year)));
+  } catch (error) {
+    unavailable(error.message);
+  }
+}
+
+async function replace(next, importing = false) {
+  const id = ++revision;
+  notice();
+  if (next.mode === 'history' && !loaded.has(next.year)) notice(`正在读取 ${next.year} 年行情…`);
+  try {
+    await quotes(next);
+    if (revision !== id) return;
+    notice();
+    // Do not replace the editor until imported parameters and quotes work together.
+    const checked = importing && simulate(next, loaded.get(next.year));
+    plan = next;
+    selectedYear[plan.mode] = plan.year;
+    config();
+    allocation();
+    if (importing) {
+      show(checked);
+      notice('计划已导入，可继续编辑。');
+    } else compute();
+  } catch (error) {
+    if (revision !== id) return;
+    notice(`${importing ? '导入失败，原计划未更改' : '加载失败，请刷新重试'}：${error.message}`);
+    if (!result) unavailable('暂无可用结果，请检查计划与行情文件。');
+  }
+}
+
+function modal(title, fields, submit, confirm = '保存') {
+  $('dialogTitle').textContent = title;
+  $('fields').innerHTML = fields;
+  $('error').textContent = '';
+  $('remove').hidden = true;
+  $('confirm').textContent = confirm;
+  $('cancel').hidden = !submit;
+  $('editor').onsubmit = event => {
+    event.preventDefault();
+    try {
+      submit?.(Object.fromEntries(new FormData($('editor'))));
+      $('modal').close();
+    } catch (error) {
+      $('error').textContent = error.message;
+    }
+  };
+  $('modal').showModal();
+}
+
+function edit(index) {
+  const current = plan.items[index];
+  const choices = Object.keys(funds).filter(code => !plan.items.some((i, k) => k !== index && i.code === code));
+  const i = current || position(choices[0], Math.max(0, 100 - total(plan.items)) || 10);
+  const split = (id, label) => `<label>${label}<input required name="${id}" value="${i[id]}"></label>`;
+  const scenario = plan.mode === 'scenario';
+  modal(current ? '编辑标的' : '添加标的', `
+    <div class="pair">${select('code', '投资标的', Object.fromEntries(choices.map(c => [c, funds[c][0]])), i.code)}
+    ${number('weight', '配置比例 (%)', i.weight || '')}</div>
+    <p id="proxy"></p>
+    ${select('strategy', '投资策略', strategies, i.strategy)}
+    <div id="monthly">
+      ${select('installments', '每月投入初始预算的', { 0: `按区间等分（1/${months(plan)}）`,
+        ...Object.fromEntries(Array.from({ length: 12 }, (_, k) => [k + 1, `1/${k + 1}`])) }, i.installments)}
+      <p>从首月起，每月首个报价日买入，资金用完或区间结束即停止。</p>
+    </div>
+    <div id="grid">
+      ${split('initial', '首次投入 / 初始预算')}
+      <div class="pair">${number('rise', '上涨阈值 (%)', i.rise)}${split('sell', '卖出 / 当前持仓')}</div>
+      <div class="pair">${number('fall', '下跌阈值 (%)', i.fall)}${split('buy', '买入 / 初始预算')}</div>
+      <p>份额可填 1/3、0.5 或 30%。相对上次成交价触发，下一报价日执行，只使用本项现金。</p>
+    </div>
+    <p id="hold">首个报价日全额买入，持有至区间结束。</p>
+    ${scenario ? `<div class="pair">${select('path', '假设走势', paths, i.path)}${number('change', '区间涨跌幅 (%)', i.change)}</div>` : ''}
+    ${!current ? '<p>添加后请调整权重至 100%，或点击「等权分配」。</p>' : ''}`, v => {
+    const updated = { ...i, ...v };
+    for (const key of ['weight', 'installments', 'rise', 'fall', 'change']) updated[key] = Number(updated[key]);
+    validateItem(updated);
+    plan.items[index] = updated;
+    config();
+    compute();
+  });
+  const fields = $('editor').elements;
+  function update() {
+    for (const key of Object.keys(strategies)) {
+      $(key).hidden = fields.strategy.value !== key;
+      $(key).querySelectorAll('input,select').forEach(el => { el.disabled = $(key).hidden; });
+    }
+    const code = fields.code.value;
+    $('proxy').textContent = `${funds[code][1]} · ${code}`;
+  }
+  fields.strategy.onchange = fields.code.onchange = update;
+  update();
+  $('remove').hidden = !current || plan.items.length === 1;
+  $('remove').onclick = () => {
+    plan.items.splice(index, 1);
+    $('modal').close();
+    config();
+    compute();
+  };
+}
+
+function guide() {
+  const sources = Object.keys(funds).filter(c => c !== 'US13W').map(c =>
+    `<a href="https://fundf10.eastmoney.com/jjjz_${c}.html" target="_blank" rel="noopener">${funds[c][1]} ${c}</a>`).join('、');
+  modal('数据与计算说明', `
+    <h3>历史回测 · 2023–2025</h3>
+    <p>本地每日数据，不足时不补造。人民币 ETF 采用公开披露的单位净值而非交易所收盘价，非指数本身。QDII 净值已含汇率影响。来源：天天基金历史净值与分红披露。</p>
+    <p>${sources}。</p>
+    <p>美债使用<a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_bill_rates&field_tdr_date_value=${selectedYear.history}" target="_blank" rel="noopener">美国财政部 13 周券每日银行贴现报价</a>，按固定美元兑人民币汇率模拟 91 天滚动指数（起点 100）。以当日同期限利率近似剩余期限估值，非基金实价，不代表长期国债。</p>
+    <h3>情景模拟 · 非真实行情</h3>
+    <p>仅取周一至周五，起点 100，按假设区间涨跌幅变化，无分红。先跌后涨或先涨后跌在中点低于较低端或高于较高端 25%；震荡为线性趋势叠加三轮 15% 正弦波。不代表预测。</p>
+    <h3>成交与估值</h3>
+    <p>点击标的调整示例规则。首投与定投按各自首个报价日净值；涨跌以最近一次实际成交为基准，达阈值后下一报价日执行，期末未成交信号作废。假设净值可及时获知并按净值成交，忽略披露延迟、限购、溢折价与结算时滞，实际交易可能不同。</p>
+    <p>现金独立、不计息、不透支，允许碎份。除息按原份额计应收，不复投。净值已扣基金内费，不另计税费、滑点。休市沿用前值，不成交。回撤为组合总资产相对历史峰值的跌幅。展示值四舍五入。</p>
+    <h3>计划文件</h3>
+    <p>导出为可读 Markdown。仅支持本工具的 invest-plan-v1 配置块，导入按配置重新计算，不读取表格改动。刷新前请先导出。</p>`, null, '知道了');
+}
+
+$('guide').onclick = $('note').onclick = guide;
+$('cancel').onclick = $('closeModal').onclick = () => $('modal').close();
+$('rename').onclick = () => {
+  modal('修改计划名称', '<label>计划名称<input name="title" maxlength="40" required></label>', v => {
+    if (!v.title.trim() || /[\p{Cc}<>`]/u.test(v.title)) throw new Error('请输入有效的单行名称，不含尖括号或反引号');
+    plan.name = v.title.trim();
+    $('name').textContent = plan.name;
+  });
+  $('editor').elements.title.value = plan.name;
+};
+$('dates').onclick = () => {
+  const list = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, `${i + 1} 月`]));
+  const year = plan.mode === 'history' ?
+    select('year', '回测年份', Object.fromEntries(years.map(y => [y, `${y} 年`])), plan.year) :
+    number('year', '模拟年份 (2000–2100)', plan.year);
+  modal('投资周期', `${year}<div class="pair">${select('from', '开始月份', list, plan.from)}
+    ${select('to', '结束月份', list, plan.to)}</div><p>按自然月回测，定投默认按区间月数等分预算。</p>`, v => {
+    if (+v.from > +v.to) throw new Error('结束月份不能早于开始月份');
+    if (!Number.isInteger(+v.year) || +v.year < 2000 || +v.year > 2100) throw new Error('请选择有效年份');
+    replace({ ...plan, year: +v.year, from: +v.from, to: +v.to });
+  }, '应用');
+};
+$('resetPlan').onclick = () => modal('重置示例', '<p>将恢复 2025 年五项等权示例，未导出的修改将丢失。</p>',
+  () => replace(example()), '确认重置');
+$('modes').onclick = e => {
+  const mode = e.target.closest('button')?.dataset.mode;
+  if (mode && mode !== plan.mode) replace({ ...plan, mode, year: selectedYear[mode] });
+};
+$('series').onclick = e => {
+  series = e.target.closest('button')?.dataset.series || series;
+  chart();
+};
+$('tabs').onclick = e => {
+  tab = e.target.closest('button')?.dataset.tab || tab;
+  table();
+};
+$('filter').onchange = table;
+$('items').onclick = e => {
+  const button = e.target.closest('[data-edit]');
+  if (button) edit(+button.dataset.edit);
+};
+$('items').oninput = e => {
+  const text = e.target.value.trim();
+  plan.items[e.target.dataset.weight].weight = /^\d*\.?\d+$/.test(text) ? Number(text) : NaN;
+  compute();
+};
+$('amount').onfocus = e => { e.target.value = e.target.value.replaceAll(',', ''); };
+$('amount').oninput = e => {
+  const text = e.target.value.trim();
+  plan.amount = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text) ? Number(text.replaceAll(',', '')) : NaN;
+  compute();
+};
+$('amount').onblur = () => {
+  if (Number.isFinite(plan.amount)) $('amount').value = plan.amount.toLocaleString('en-US', { maximumFractionDigits: 10 });
+};
+$('add').onclick = () => edit(plan.items.length);
+$('equal').onclick = () => {
+  const n = plan.items.length;
+  plan.items.forEach((i, k) => { i.weight = (Math.floor(10000 / n) + (k < 10000 % n ? 1 : 0)) / 100; });
+  config();
+  compute();
+};
+$('load').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = '';
+  try {
+    if (file.size > 512 * 1024) throw new Error('计划文件不能超过 512 KB');
+    await replace(parsePlan(await file.text()), true);
+  } catch (error) {
+    notice(`导入失败，原计划未更改：${error.message}`);
+  }
+};
+$('save').onclick = () => {
+  const blob = new Blob([markdown(plan, result)], { type: 'text/markdown;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `${plan.name.replace(/[\\/:*?"|]/g, '-')}-${plan.year}.md`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+
+config();
+allocation();
+replace(plan);
