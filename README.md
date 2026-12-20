@@ -1,5 +1,7 @@
 # 知衡 · 年度投资计划
 
+[打开投资工作台](https://mingz.github.io/invest-plan/)
+
 纯静态中文投资工作台。使用本地历史数据回测，或为各标的设定假设走势。无需构建、后端、账户或 API 密钥。所有配置和文件都在浏览器内处理，不上传、不自动保存。
 
 ## 使用
@@ -12,14 +14,11 @@
 
 ## 发布到 GitHub Pages
 
-本项目按 GitHub 项目站点 `/invest-plan/` 设计，所有运行资源均用相对路径，根目录含 `.nojekyll`。不需要改代码、填写域名或设置环境变量。
+公开仓库 [mingz/invest-plan](https://github.com/mingz/invest-plan) 使用 **Settings → Pages → Deploy from a branch → main / (root)**。`main` 更新后由 GitHub Pages 自动部署，可在 Actions 查看部署结果。所有运行资源均用相对路径，根目录含 `.nojekyll`，无需构建或设置环境变量。
 
-检查时 `mingz/invest-plan` 为私有仓库，`has_pages` 为 `false`，未启用 Pages。请先确认账户方案允许私有仓库使用 Pages，且接受相应访问范围（**仓库私有不代表站点私有**）。确认所用数据的对外发布权限后：
+**不要提交个人计划文件、账户资料或密钥。** 仓库及站点均为公开访问。个人计划应保存在本机，直接在网页内导入。
 
-1. 将审核过的网站文件合入 `main`，在 **Settings → Pages → Build and deployment** 选择 **Deploy from a branch**，发布源为 **main / (root)**，保存。若只想发布运行文件，可另用专用发布分支，根目录仅放 `index.html`、`style.css`、三个 `.mjs`、`data/` 及 `.nojekyll`。
-2. 等待 Pages 部署成功，在设置页打开显示的实际地址。默认项目站地址为 `https://mingz.github.io/invest-plan/`，这不是已上线声明。核对 `data/2025.json` 可用，切换年份，导出并重新导入计划。不要将个人计划文件放进发布目录。
-
-若方案不支持，请由仓库所有者决定托管方式，不要自动公开仓库。要在本地复现项目子路径，可在项目根目录执行：
+要在本地复现 `/invest-plan/` 子路径，可在项目根目录执行：
 
 ```sh
 preview=$(mktemp -d)
@@ -56,7 +55,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory "$preview"
 | 纳斯达克100 | [国泰纳斯达克100 ETF 513100](https://fundf10.eastmoney.com/jjjz_513100.html)，人民币 QDII 净值，已含汇率变动 |
 | 中证500 | [南方中证500 ETF 510500](https://fundf10.eastmoney.com/jjjz_510500.html) |
 
-基金使用公开披露的单位净值（经天天基金历史净值、分红数据整理，剔除周末报告日），并非对应指数点位。现金分红按除息前持有量单列应收，全期不复投、不可交易；例如 [510300 在 2025-06-18 每份派 0.088 元](https://fundf10.eastmoney.com/fhsp_510300.html)。净值内已体现的收入不重复计入。
+基金使用管理人公开披露的单位净值和每份现金分红，可在[中国证监会基金信息披露平台](https://eid.csrc.gov.cn/fund/disclose/index.html)按代码核对。通过天天基金历史净值和分红记录提取日期与数值，剔除周末报告日，不包含第三方图表、文章或评级，也不是对应指数点位。现金分红按除息前持有量单列应收，全期不复投、不可交易；例如 [510300 在 2025-06-18 每份派 0.088 元](https://fundf10.eastmoney.com/fhsp_510300.html)。净值内已体现的收入不重复计入。
 
 美债为**真实日贴现报价驱动的滚动估值模型**，不是历史 ETF 实价或长期美债回报。以 100 起步，按面值 1、每次滚回 91 天，前后报价相隔 `d` 个自然日，贴现率百分数从 `a` 变为 `b` 时，前一估值乘以 `(36000 - b × (91 - d)) / (36000 - a × 91)`。同一条 13 周利率近似剩余期限折现，包含日历日持有收益和利率变动，忽略期限曲线差异及滚动摩擦。来源与计价定义见[财政部数据说明](https://catalog.data.gov/dataset/daily-treasury-bill-rates-data)。
 
