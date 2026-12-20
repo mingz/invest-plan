@@ -3,9 +3,13 @@ import { money, percent } from './plan.mjs';
 const canvas = document.querySelector('#line');
 const tooltip = document.querySelector('#tooltip');
 const ctx = canvas.getContext('2d');
-let curve, field, principal, cursor, left, width;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let curve, field, principal, cursor, left, width, lastView, started, frame;
 
-export function plot(result, series, amount) {
+export function plot(result, series, amount, period) {
+  const view = `${period}:${series}`;
+  started = !reducedMotion.matches && view !== lastView ? performance.now() : undefined;
+  lastView = view;
   curve = result.curve;
   field = series;
   principal = amount;
@@ -15,17 +19,19 @@ export function plot(result, series, amount) {
 }
 
 function draw() {
+  cancelAnimationFrame(frame);
   if (!curve || !canvas.clientWidth) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const ratio = window.devicePixelRatio || 1;
-  canvas.width = w * ratio;
-  canvas.height = h * ratio;
-  ctx.scale(ratio, ratio);
-  ctx.font = '12px system-ui, sans-serif';
+  if (canvas.width !== Math.round(w * ratio)) canvas.width = Math.round(w * ratio);
+  if (canvas.height !== Math.round(h * ratio)) canvas.height = Math.round(h * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = '12px Georgia, serif';
   ctx.textBaseline = 'middle';
   const base = field === 'value' ? principal : 0;
   const red = field === 'dd';
-  const ink = red ? '#db685b' : '#009a80';
+  const ink = red ? '#b04d36' : '#216753';
   const format = n => field === 'value' ? `¥${money(n)}` : percent(n);
   const values = curve.map(r => r[field]);
   const min = Math.min(...values, base), max = Math.max(...values, base);
@@ -52,12 +58,12 @@ function draw() {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  ctx.fillStyle = '#7e8c98';
+  ctx.fillStyle = '#65746b';
   ctx.textAlign = 'right';
   for (let k = low; k <= high; k++) {
     const pos = y(k * step);
     ctx.fillText(tick(k * step), left - 12, pos);
-    line(left, pos, left + width, pos, '#e4ebee', [3, 4]);
+    line(left, pos, left + width, pos, '#d8ded3', [2, 4]);
   }
   const starts = curve.map((_, k) => k).filter(k => !k || curve[k].date.slice(5, 7) !== curve[k - 1].date.slice(5, 7));
   const stride = Math.ceil(starts.length / Math.max(2, Math.floor(width / 43)));
@@ -69,31 +75,38 @@ function draw() {
     ctx.fillText(starts.length === 1 ? date.slice(5).replace('-', '/') : `${+date.slice(5, 7)}月`,
       Math.min(w - 20, x(k)), h - 10);
   });
-  if (!red) line(left, y(base), left + width, y(base), '#9caeb7', [6, 5]);
+  if (!red) line(left, y(base), left + width, y(base), '#b8986b', [5, 5]);
+  const elapsed = started === undefined || reducedMotion.matches ? 1 : Math.min(1, (performance.now() - started) / 820);
+  if (elapsed < 1) frame = requestAnimationFrame(draw);
+  const end = (values.length - 1) * (1 - (1 - elapsed) ** 2);
+  const last = Math.floor(end);
+  const tip = values[last] + (values[Math.ceil(end)] - values[last]) * (end - last);
   const area = new Path2D();
-  values.forEach((v, k) => k ? area.lineTo(x(k), y(v)) : area.moveTo(x(k), y(v)));
+  area.moveTo(left, y(values[0]));
+  for (let k = 1; k <= last; k++) area.lineTo(x(k), y(values[k]));
+  area.lineTo(x(end), y(tip));
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 2.35;
+  ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
   ctx.stroke(area);
-  area.lineTo(x(values.length - 1), bottom);
-  area.lineTo(left, bottom);
+  area.lineTo(x(end), red ? top : bottom);
+  area.lineTo(left, red ? top : bottom);
   area.closePath();
-  const gradient = ctx.createLinearGradient(0, top, 0, bottom);
-  gradient.addColorStop(0, ink + '3b');
+  const gradient = ctx.createLinearGradient(0, red ? bottom : top, 0, red ? top : bottom);
+  gradient.addColorStop(0, ink + '43');
   gradient.addColorStop(1, ink + '02');
   ctx.fillStyle = gradient;
   ctx.fill(area);
-  const k = cursor ?? values.length - 1, cx = x(k), cy = y(values[k]);
+  const cx = x(cursor ?? end), cy = y(values[cursor] ?? tip);
   if (cursor !== undefined) {
     line(cx, top, cx, bottom, ink, [4, 3]);
     tooltip.hidden = false;
-    tooltip.textContent = `${curve[k].date}\n${format(values[k])}`;
+    tooltip.textContent = `${curve[cursor].date}\n${format(values[cursor])}`;
     tooltip.style.left = `${cx + (cx > w / 2 ? -tooltip.offsetWidth - 12 : 12)}px`;
     tooltip.style.top = `${Math.max(0, cy - 62)}px`;
   }
   ctx.beginPath();
-  ctx.arc(cx, cy, 7, 0, 2 * Math.PI);
+  ctx.arc(cx, cy, 8, 0, 2 * Math.PI);
   ctx.fillStyle = ink + '27';
   ctx.fill();
   ctx.beginPath();
@@ -106,6 +119,7 @@ function draw() {
 }
 
 function inspect(k) {
+  started = undefined;
   cursor = Math.min(curve.length - 1, Math.max(0, k));
   draw();
 }

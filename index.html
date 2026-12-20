@@ -31,10 +31,13 @@
   <header>
     <div class="wrap between">
       <div class="brand">
-        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
-          <rect width="36" height="36" fill="#007e6a" rx="10"/>
-          <path d="M8 24v-5l5-4v9zm8 0V13l5-4v15zm8 0V12l5-4v16z" fill="#fff"/>
-          <path d="M8 28h21" stroke="#81e0bd" stroke-width="2.3" stroke-linecap="round"/>
+        <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
+          <clipPath id="seal"><circle cx="20" cy="20" r="18"/></clipPath>
+          <g clip-path="url(#seal)" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="20" cy="20" r="17"/>
+            <circle cx="15" cy="13" r="4" fill="#c36a44" stroke="none"/>
+            <path d="M1 26Q12 26 23 15T41 9M1 30Q14 30 25 19T41 13M1 34Q16 34 27 23T41 17M1 38Q18 38 29 27T41 21M1 42Q20 42 31 31T41 25"/>
+          </g>
         </svg>
         知衡<span>投资计划工作台</span>
       </div>
@@ -48,7 +51,43 @@
   </header>
   <main class="wrap">
     <section class="between heading">
-      <h1><button id="rename" class="plain" title="修改计划名称"><span id="name">年度投资计划</span><svg><use href="#pen"/></svg></button></h1>
+      <div class="title">
+        <div class="eyebrow" aria-hidden="true">ANNUAL PLAN <span id="edition"></span></div>
+        <h1><button id="rename" class="plain" title="修改计划名称"><span id="name">年度投资计划</span><svg><use href="#pen"/></svg></button></h1>
+      </div>
+      <svg class="landscape" viewBox="0 0 700 150" aria-hidden="true" preserveAspectRatio="xMidYMax meet">
+        <defs>
+          <linearGradient id="mist" x2="0" y2="1">
+            <stop stop-color="#67887e"/><stop offset="1" stop-color="#e7e9dc"/>
+          </linearGradient>
+          <linearGradient id="ink" x2="0" y2="1">
+            <stop stop-color="#31564d"/><stop offset="1" stop-color="#b4c4b5"/>
+          </linearGradient>
+          <linearGradient id="sun" x2="0" y2="1">
+            <stop stop-color="#cc603b"/><stop offset="1" stop-color="#ebaa77"/>
+          </linearGradient>
+          <filter id="brush" x="-5%" y="-10%" width="110%" height="130%" color-interpolation-filters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency=".045 .1" numOctaves="4" seed="11" result="paper"/>
+            <feDisplacementMap in="SourceGraphic" in2="paper" scale="12" xChannelSelector="R" yChannelSelector="G"/>
+          </filter>
+        </defs>
+        <circle class="sun" fill="url(#sun)" cx="405" cy="58" r="30"/>
+        <g filter="url(#brush)">
+          <path fill="#d8ded2" d="M0 108L150 86 192 61 200 64 213 57 250 80 320 71 359 61 372 67 384 64 412 77 443 67 460 69 494 53 508 58 551 34 600 73 700 100V150H0Z"/>
+          <path fill="url(#mist)" opacity=".72" d="M0 110L95 95 192 84 228 60 249 55 256 47 268 49 280 37 290 44 302 43 323 61 347 68 363 81 400 85 433 92 477 85 591 110 700 120V150H0Z"/>
+          <path fill="url(#mist)" d="M700 88L615 58 597 63 580 58 552 73 528 67 506 74 478 66 464 73 451 72 412 88 391 90 365 103 258 120H700Z"/>
+          <path fill="#f4f3eb" opacity=".72" d="M0 99Q85 84 219 94T417 106L522 109 363 116 342 142H0Z"/>
+          <path fill="url(#ink)" opacity=".8" d="M0 129L82 91 98 95 125 82 153 79 170 67 179 71 202 59 214 68 230 68 247 79 273 83 297 98 334 102 364 114 449 126 0 144Z"/>
+          <path fill="url(#ink)" d="M700 95L617 79 580 91 546 74 528 82 518 78 489 92 475 89 446 103 430 104 417 111 381 118 333 125 295 129 700 146Z"/>
+          <path fill="#365c52" d="M0 143L73 111 126 87 154 96 166 94 200 108 223 108 252 124 312 134 22 152ZM700 93L605 102 571 96 530 110 499 111 465 125 421 134 700 154Z"/>
+        </g>
+        <g fill="none" stroke="#55756b" stroke-width=".8" opacity=".55">
+          <path d="M264 131h74m18 0h42m-91 4h62m8 0h55m-205 4h108m49 0h92m-181 4h94m22 0h82"/>
+        </g>
+        <g class="birds" fill="none" stroke="#354b40" stroke-width="1.35" stroke-linecap="round">
+          <path d="M313 30q6 0 9 5 2-6 9-7m-40-7q5 0 7 3 2-5 7-6m28 25q4-1 7 2 1-4 6-5"/>
+        </g>
+      </svg>
       <div class="controls">
         <div class="switch" id="modes">
           <button data-mode="history" aria-pressed="true"><svg><use href="#history"/></svg>历史回测</button>
@@ -60,7 +99,7 @@
     <p id="notice" role="status" hidden></p>
     <noscript>此工作台需要启用 JavaScript。</noscript>
     <div class="grid">
-      <section class="card allocation">
+      <section class="allocation">
         <div class="between"><h2>资产配置</h2><button id="resetPlan" class="plain"><svg><use href="#reset"/></svg>重置示例</button></div>
         <label class="capital">投资本金<span>¥<input id="amount" inputmode="decimal" aria-label="投资本金（人民币元）"></span></label>
         <div class="between split"><span id="sum"></span><button class="link" id="equal">等权分配</button></div>
@@ -68,7 +107,7 @@
         <div id="items"></div>
         <button id="add"><svg><use href="#plus"/></svg>添加标的</button>
       </section>
-      <section class="card performance">
+      <section class="performance">
         <div id="waiting" role="status">正在读取本地行情…</div>
         <div id="result" hidden>
           <div class="between summary"><h2 id="summary"></h2><span id="range"></span></div>
@@ -89,7 +128,7 @@
         </div>
       </section>
     </div>
-    <section class="card details" id="details" hidden>
+    <section class="details" id="details" hidden>
       <div class="between table-top">
         <div id="tabs">
           <button data-tab="positions" aria-pressed="true">标的明细</button>

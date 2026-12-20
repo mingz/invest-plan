@@ -42,6 +42,7 @@ function allocation() {
 function config() {
   const scenario = plan.mode === 'scenario';
   document.body.classList.toggle('scenario', scenario);
+  $('edition').textContent = plan.year;
   $('name').textContent = plan.name;
   toggle('modes', 'mode', plan.mode);
   $('period').textContent = `${plan.year} 年 · ${months(plan) === 12 ? '全年' : `${plan.from}–${plan.to} 月`}`;
@@ -76,9 +77,9 @@ function show(r) {
   $('save').disabled = $('result').hidden = $('details').hidden = false;
   $('waiting').hidden = true;
   $('summary').innerHTML = history ? '回测概览' : '情景概览 <small>假设 · 非历史</small>';
-  $('range').textContent = `${r.curve[0].date}  至  ${r.curve.at(-1).date}`.replaceAll('-', '.');
+  $('range').textContent = `${r.curve[0].date}  —  ${r.curve.at(-1).date}`.replaceAll('-', '.');
   $('metrics').innerHTML = [
-    ['期末总资产 (元)', money(r.value)], ['累计收益 (元)', signed(r.profit)],
+    ['期末总资产', `<em>¥</em>${money(r.value)}`], ['累计收益 (元)', signed(r.profit)],
     ['区间收益率', rate(r.rate)], ['最大回撤', `<span class="loss">${percent(r.drawdown)}</span>`],
   ].map(([label, value]) => `<div>${label}<strong>${value}</strong></div>`).join('');
   $('note').querySelector('span').textContent = history ?
@@ -94,7 +95,7 @@ function chart() {
   $('legend').textContent = { value: '组合总资产', rate: '组合收益率', dd: '组合回撤' }[series];
   $('baseline').hidden = series === 'dd';
   $('baseline').textContent = series === 'value' ? '初始本金' : '零收益线';
-  plot(result, series, plan.amount);
+  plot(result, series, plan.amount, `${plan.mode}:${plan.year}:${plan.from}:${plan.to}`);
 }
 
 function table() {
