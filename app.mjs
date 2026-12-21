@@ -42,14 +42,13 @@ function allocation() {
 function config() {
   const scenario = plan.mode === 'scenario';
   document.body.classList.toggle('scenario', scenario);
-  $('edition').textContent = plan.year;
   $('name').textContent = plan.name;
   toggle('modes', 'mode', plan.mode);
   $('period').textContent = `${plan.year} 年 · ${months(plan) === 12 ? '全年' : `${plan.from}–${plan.to} 月`}`;
   $('amount').value = Number.isFinite(plan.amount) ? plan.amount.toLocaleString('en-US', { maximumFractionDigits: 10 }) : '';
   $('items').innerHTML = plan.items.map((i, k) => {
     const desc = i.strategy === 'monthly' ? `每月定投 1/${i.installments || months(plan)}` :
-      i.strategy === 'grid' ? `涨 ${i.rise}% 卖 · 跌 ${i.fall}% 买` : '一次买入';
+      i.strategy === 'grid' ? `涨${i.rise}%卖 · 跌${i.fall}%买` : '一次买入';
     return `<div class="asset">
       <button class="edit plain" data-edit="${k}" title="${rule(i, plan)}">
         ${mark(i.code)}<span>${funds[i.code][0]}<small>${desc}</small>
@@ -76,14 +75,15 @@ function show(r) {
   const history = plan.mode === 'history';
   $('save').disabled = $('result').hidden = $('details').hidden = false;
   $('waiting').hidden = true;
-  $('summary').innerHTML = history ? '回测概览' : '情景概览 <small>假设 · 非历史</small>';
+  $('summary').innerHTML = history ? '期末总资产' : '期末总资产 <small>假设 · 非历史</small>';
   $('range').textContent = `${r.curve[0].date}  —  ${r.curve.at(-1).date}`.replaceAll('-', '.');
+  $('balance').innerHTML = `<span>¥</span>${money(r.value)}`;
   $('metrics').innerHTML = [
-    ['期末总资产', `<em>¥</em>${money(r.value)}`], ['累计收益 (元)', signed(r.profit)],
+    ['累计收益 (元)', signed(r.profit)],
     ['区间收益率', rate(r.rate)], ['最大回撤', `<span class="loss">${percent(r.drawdown)}</span>`],
   ].map(([label, value]) => `<div>${label}<strong>${value}</strong></div>`).join('');
   $('note').querySelector('span').textContent = history ?
-    '采用 ETF 日净值与 13 周美债滚动估值，含闲置现金。查看口径' :
+    '含闲置现金，按 ETF 净值与美债滚动估值。查看口径' :
     '非历史行情。点击标的可调整假设涨跌幅及走势。';
   $('count').textContent = r.trades.length;
   chart();
