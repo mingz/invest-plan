@@ -1,7 +1,8 @@
 import { assets, catalog, categories, searchCatalog } from './catalog.mjs';
-import { example, position, strategies, paths, years, months, total, reserveFor, range, rule, money, percent,
+import { example, position, presets, strategies, paths, years, months, total, reserveFor, range, rule, money, percent,
   simulate, validateItem, markdown, parsePlan } from './plan.mjs';
 import { plot } from './chart.mjs';
+import { openSketch } from './sketch.mjs';
 
 const $ = id => document.getElementById(id);
 const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
@@ -19,7 +20,8 @@ const select = (id, label, entries, value) => `<label>${label}<select name="${id
 const number = (id, label, value) => `<label>${label}<input type="number" name="${id}" step="any" required value="${value}"></label>`;
 const codeLabels = items => Object.fromEntries(items.map(i => [i.code, assets[i.code].name]));
 const loaded = new Map();
-let plan = example(), result, tab = 'positions', series = 'value', revision = 0;
+const applied = [];
+let plan = example(), result, tab = 'positions', series = 'value', revision = 0, view = 'list';
 const selectedYear = { history: 2025, scenario: new Date().getFullYear() + 1 };
 
 function toggle(id, key, value) {
@@ -38,23 +40,55 @@ async function quotes(p) {
   loaded.set(p.year, await response.json());
 }
 
+function pie(reserve) {
+  const slices = plan.items.map(i => ({
+    ...assets[i.code], weight: i.weight, amount: plan.amount * Math.round(i.weight * 100) / 10000,
+  }));
+  if (reserve.weight) slices.push({ ...reserve, name: '现金储备', color: 'var(--cash)' });
+  const point = points => {
+    const angle = points / 10000 * Math.PI * 2;
+    return `${100 * Math.sin(angle)} ${-100 * Math.cos(angle)}`;
+  };
+  let offset = 0;
+  $('pie').innerHTML = slices.map(s => {
+    const title = `<title>${s.name} · ${s.weight}% · ¥${money(s.amount)}</title>`;
+    if (s.weight === 100) return `<circle r="100" fill="${s.color}">${title}</circle>`;
+    const start = point(offset);
+    offset += Math.round(s.weight * 100);
+    return `<path fill="${s.color}" d="M0 0 L${start} A100 100 0 ${s.weight > 50 ? 1 : 0} 1 ${point(offset)}Z">${title}</path>`;
+  }).join('');
+  $('pieLegend').innerHTML = slices.map((s, k) => {
+    const label = `<i style="background:${s.color}"></i><span>${s.name}</span><b>${s.weight}%</b><span>¥${money(s.amount)}</span>`;
+    return s.code ? `<button type="button" data-edit="${k}" title="编辑${s.name}">${label}</button>` : `<div>${label}</div>`;
+  }).join('');
+}
+
 function allocation() {
   const sum = total(plan.items);
   const reserve = reserveFor(plan);
   const valid = sum <= 100 && plan.items.every(i => range(i.weight, 0.01, 100));
   $('sum').innerHTML = `已配置 <b class="${valid ? 'gain' : 'loss'}">${Number.isFinite(sum) ? sum : '—'}%</b>`;
   $('bar').innerHTML = valid ? plan.items.map(i => `<i style="background:${assets[i.code].color};flex:${i.weight}"></i>`).join('') +
-    (reserve.weight ? `<i style="flex:${reserve.weight}"></i>` : '') : '';
+    (reserve.weight ? `<i style="flex:${reserve.weight};background:var(--cash)"></i>` : '') : '';
   $('reserve').classList.toggle('loss', !valid);
   const amount = range(plan.amount, 1, 1e10);
   $('reserve').innerHTML = valid ?
     `<span>${icon('cash')}现金储备 ${reserve.weight}%</span><b>${amount ? `¥${money(reserve.amount)}` : '—'}</b>` :
     (sum > 100 ? '配置超过 100%，请调低权重' : '请输入有效的配置比例');
   $('equal').disabled = !plan.items.length;
+  const showPie = view === 'pie' && valid && amount;
+  $('items').hidden = $('bar').hidden = showPie;
+  $('pieView').hidden = !showPie;
+  toggle('views', 'view', showPie ? 'pie' : 'list');
+  $('views').querySelector('[data-view=pie]').disabled = !valid || !amount;
+  if (showPie) pie(reserve);
+  else view = 'list';
 }
 
 function config() {
   const scenario = plan.mode === 'scenario';
+  $('applied').hidden = !applied.length;
+  $('applied').querySelector('span').textContent = applied.length ? `上次应用：${applied.at(-1).name}` : '';
   document.body.classList.toggle('scenario', scenario);
   $('name').textContent = plan.name;
   toggle('modes', 'mode', plan.mode);
@@ -69,7 +103,10 @@ function config() {
         ${mark(i.code)}<span>${name}<small>${desc}</small>
         ${scenario ? `<small class="scenario-path">${paths[i.path]} ${percent(i.change / 100)}</small>` : ''}</span>
       </button>
-      <label class="weight"><input aria-label="${name}配置比例" inputmode="decimal" data-weight="${k}" value="${Number.isFinite(i.weight) ? i.weight : ''}">%</label>
+      <div class="asset-weight">
+        <label class="weight"><input aria-label="${name}配置比例" inputmode="decimal" data-weight="${k}" value="${Number.isFinite(i.weight) ? i.weight : ''}">%</label>
+        ${scenario ? `<button class="link draw-link" data-draw="${k}" aria-label="${name}手绘走势">${icon('pen')}${i.path === 'drawn' ? '重新绘制' : '手绘走势'}</button>` : ''}
+      </div>
       <button class="plain more" data-edit="${k}" aria-label="编辑${name}策略">${icon('arrow')}</button>
     </div>`;
   }).join('');
@@ -99,7 +136,7 @@ function show(r) {
   ].map(([label, value]) => `<div>${label}<strong>${value}</strong></div>`).join('');
   $('note').querySelector('span').textContent = !plan.items.length ? '纯现金计划，不计息、不交易。查看口径' : history ?
     '含现金储备与待投余额，按基金净值与美债滚动估值。查看口径' :
-    '非历史行情。点击标的可调整假设涨跌幅及走势。';
+    '非历史行情。可为每个标的手绘走势或设置区间涨跌幅。';
   $('count').textContent = r.trades.length;
   chart();
   table();
@@ -153,7 +190,8 @@ function compute() {
   }
 }
 
-async function replace(next, importing = false) {
+async function replace(next, action = '') {
+  const importing = action === 'import';
   const id = ++revision;
   notice();
   if (next.mode === 'history' && !loaded.has(next.year)) notice(`正在读取 ${next.year} 年行情…`);
@@ -163,6 +201,8 @@ async function replace(next, importing = false) {
     notice();
     // Do not replace the editor until imported parameters and quotes work together.
     const checked = importing && simulate(next, loaded.get(next.year));
+    if (importing || action === 'reset') applied.length = 0;
+    if (action === 'undo') applied.pop();
     plan = next;
     selectedYear[plan.mode] = plan.year;
     config();
@@ -249,8 +289,13 @@ function edit(index, draft = plan.items[index]) {
   const switchMode = plan.mode === 'history' && asset.kind === 'stock';
   const scenario = plan.mode === 'scenario' || switchMode;
   const available = reserveFor({ ...plan, items: plan.items.filter((_, k) => k !== index) }).weight;
+  let sketch = i.sketch;
   function readItem(values) {
     const updated = { ...i, ...values };
+    if (updated.path === 'drawn') {
+      updated.sketch = sketch;
+      updated.change = sketch.at(-1);
+    } else delete updated.sketch;
     for (const key of ['weight', 'installments', 'rise', 'fall', 'change']) updated[key] = Number(updated[key]);
     validateItem(updated);
     return updated;
@@ -272,7 +317,9 @@ function edit(index, draft = plan.items[index]) {
       <p>份额可填 1/3、0.5 或 30%。相对上次成交价触发，下一报价日执行，只使用本项现金。</p>
     </div>
     <p id="hold">首个报价日全额买入，持有至区间结束。</p>
-    ${scenario ? `<div class="pair">${select('path', '假设走势', paths, i.path)}${number('change', '区间涨跌幅 (%)', i.change)}</div>` : ''}
+    ${scenario ? `<div class="pair">${select('path', '假设走势', paths, i.path)}
+      ${number('change', '区间涨跌幅 (%)', i.change)}
+      <button type="button" id="redraw">${icon('pen')}重新绘制</button></div>` : ''}
     `, v => {
     const updated = readItem(v);
     const items = plan.items.slice();
@@ -287,6 +334,41 @@ function edit(index, draft = plan.items[index]) {
   }, switchMode ? '切换到情景并保存' : '保存');
   $('modal').scrollTop = 0;
   const fields = $('editor').elements;
+  if (scenario) {
+    let previousPath = i.path;
+    function syncPath() {
+      const drawn = previousPath === 'drawn';
+      fields.path.value = previousPath;
+      fields.change.disabled = fields.change.parentElement.hidden = drawn;
+      $('redraw').hidden = !drawn;
+    }
+    function draw() {
+      syncPath();
+      if (!$('editor').reportValidity()) return;
+      try {
+        const pending = readItem(Object.fromEntries(new FormData($('editor'))));
+        const target = switchMode ? { ...plan, mode: 'scenario', year: selectedYear.scenario } : plan;
+        openSketch(target, index, pending, updated => {
+          sketch = updated.sketch;
+          previousPath = 'drawn';
+          fields.change.value = updated.change;
+          syncPath();
+        });
+        $('error').textContent = '';
+      } catch (error) {
+        $('error').textContent = error.message;
+      }
+    }
+    fields.path.onchange = () => {
+      if (fields.path.value === 'drawn') draw();
+      else {
+        previousPath = fields.path.value;
+        syncPath();
+      }
+    };
+    $('redraw').onclick = draw;
+    syncPath();
+  }
   function update() {
     for (const key of Object.keys(strategies)) {
       $(key).hidden = fields.strategy.value !== key;
@@ -329,6 +411,7 @@ function guide() {
     <details><summary>查看基金净值与分红来源 · 天天基金</summary><p>${sources}。</p></details>
     <p>美债使用<a href="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_bill_rates&field_tdr_date_value=${selectedYear.history}" target="_blank" rel="noopener">美国财政部每日银行贴现报价</a>，按固定美元兑人民币汇率模拟所选 4、13、26 或 52 周滚动指数（起点 100）。以当日同期限利率近似剩余期限估值，非基金实价。</p>
     <h3>情景模拟 · 非真实行情</h3>
+    <p>点击标的旁的「手绘走势」，按日期拖动绘制相对期初的涨跌幅（±60%）。每日取一个值，点间线性连接，首日为 0%，末段水平延续。更换区间后按相对时间重新采样。松手预览组合，应用后才保存到当前标的。</p>
     <p>个股仅用于情景模拟，无个股历史数据。所有情景按人民币收益假设，不另算汇率、分红和拆股。仅取周一至周五，起点 100，按区间涨跌幅变化。先跌后涨或先涨后跌在中点低于较低端或高于较高端 25%；震荡为线性趋势叠加三轮 15% 正弦波。不代表预测。</p>
     <h3>成交与估值</h3>
     <p>未分配比例自动成为独立现金储备，不计息、不参与交易。移除全部标的即为纯现金，按周一至周五展示恒定本金。主动等权会用完储备。</p>
@@ -338,6 +421,47 @@ function guide() {
     <p>导出为可读 Markdown。仅支持本工具的 invest-plan-v1 配置块，导入按配置重新计算，不读取表格改动。刷新前请先导出。</p>`, null, '知道了');
 }
 
+function choosePreset() {
+  let selected = presets[0];
+  modal('常见配置方案', `
+    <div id="presetList">${presets.map((p, k) => `<button type="button" data-preset="${k}">${p.name}</button>`).join('')}</div>
+    <div id="presetPreview" aria-live="polite"></div>
+    <p>仅为配置示例，不承诺收益。保留本金、模式和区间，替换当前标的与走势。可撤销回到应用前的计划。</p>`, () => {
+    const next = { ...plan, items: structuredClone(selected.items) };
+    const checked = simulate(next, loaded.get(plan.year));
+    applied.push({ name: selected.name, previous: plan });
+    plan = next;
+    revision++;
+    notice();
+    config();
+    allocation();
+    show(checked);
+  }, '应用方案');
+  function render() {
+    toggle('presetList', 'preset', String(presets.indexOf(selected)));
+    const reserve = reserveFor({ ...plan, items: selected.items });
+    const rows = selected.items.map(i => {
+      const a = assets[i.code];
+      const change = plan.mode === 'scenario' ? ` · 假设匀速 ${percent(i.change / 100)}` : '';
+      return `<div class="preset-row">${mark(i.code)}<div>${a.name} · ${i.code}
+        <small>${a.description}</small><small>${rule(i, plan)}${change}</small></div><b>${i.weight}%</b></div>`;
+    }).join('');
+    $('presetPreview').innerHTML = `<p>${selected.idea}</p>${rows}
+      <div class="preset-row"><span class="mark cash">${icon('cash')}</span><div>现金储备<small>不计息，不交易</small></div><b>${reserve.weight}%</b></div>
+      <p class="preset-risk"><b>风险与差异</b>　${selected.risk}</p>`;
+  }
+  $('presetList').onclick = e => {
+    const button = e.target.closest('button');
+    if (button) {
+      selected = presets[+button.dataset.preset];
+      render();
+    }
+  };
+  render();
+}
+
+$('presets').onclick = choosePreset;
+$('undo').onclick = () => replace(applied.at(-1).previous, 'undo');
 $('guide').onclick = $('note').onclick = guide;
 $('cancel').onclick = $('closeModal').onclick = () => $('modal').close();
 $('rename').onclick = () => {
@@ -361,7 +485,7 @@ $('dates').onclick = () => {
   }, '应用');
 };
 $('resetPlan').onclick = () => modal('重置示例', '<p>将恢复 2025 年五项等权示例，未导出的修改将丢失。</p>',
-  () => replace(example()), '确认重置');
+  () => replace(example(), 'reset'), '确认重置');
 $('modes').onclick = e => {
   const mode = e.target.closest('button')?.dataset.mode;
   if (mode === 'history' && plan.items.some(i => assets[i.code].kind === 'stock')) {
@@ -379,7 +503,23 @@ $('tabs').onclick = e => {
   table();
 };
 $('filter').onchange = table;
-$('items').onclick = e => {
+$('views').onclick = e => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  view = button.dataset.view;
+  allocation();
+};
+$('pieLegend').onclick = $('items').onclick = e => {
+  const draw = e.target.closest('[data-draw]');
+  if (draw) {
+    const index = +draw.dataset.draw;
+    openSketch(plan, index, plan.items[index], item => {
+      plan.items[index] = item;
+      config();
+      compute();
+    });
+    return;
+  }
   const button = e.target.closest('[data-edit]');
   if (button) edit(+button.dataset.edit);
 };
@@ -411,7 +551,7 @@ $('file').onchange = async e => {
   e.target.value = '';
   try {
     if (file.size > 512 * 1024) throw new Error('计划文件不能超过 512 KB');
-    await replace(parsePlan(await file.text()), true);
+    await replace(parsePlan(await file.text()), 'import');
   } catch (error) {
     notice(`导入失败，原计划未更改：${error.message}`);
   }

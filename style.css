@@ -7,6 +7,7 @@
   --curve: #087bff;
   --gain: #048351;
   --loss: #d1373f;
+  --cash: #a0a8b7;
   --gap: 22px;
   font-family: -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   font-variant-numeric: tabular-nums;
@@ -165,6 +166,34 @@ h2, #tabs button { font-size: 21px; font-weight: 650; line-height: 1.35; letter-
 .capital span { width: 62%; padding: 0 12px; height: 42px; font-size: 17px }
 .capital input, .weight input { height: 100%; font-size: 20px; font-weight: 550; border: none; color: var(--text); padding: 0; outline: none; text-align: right }
 .split b { margin-left: 3px; font-weight: 600 }
+#views { background: #f2f2f5 }
+#views button { padding: 0 12px; font-size: 13px; height: 28px }
+.allocation:has(#pieView:not([hidden])) #reserve { margin-top: 10px }
+#pie { display: block; width: min(185px, 63%); margin: 12px auto 16px }
+#pie path { stroke: white; stroke-width: 1.2; stroke-linejoin: round }
+#pieLegend { max-height: 236px; overflow: auto; scrollbar-width: thin }
+#pieLegend > * {
+  display: grid;
+  grid-template-columns: 10px 1fr auto auto;
+  width: 100%;
+  align-items: center;
+  min-height: 37px;
+  height: auto;
+  padding: 7px 2px;
+  border: 0;
+  border-radius: 6px;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#pieLegend i { width: 10px; height: 10px; border-radius: 50% }
+#pieLegend b { font-weight: 550 }
+#pieLegend span:last-child { color: var(--muted); min-width: 90px; text-align: right }
+#pieLegend button:hover { color: var(--blue); background: var(--gray) }
+#pieLegend button:focus-visible { outline-offset: -3px }
 #bar { display: flex; height: 7px; gap: 3px; margin: 11px 0 10px; overflow: hidden; border-radius: 5px }
 #bar i { background: var(--line) }
 #bar:empty { background: #ffebed }
@@ -178,6 +207,10 @@ h2, #tabs button { font-size: 21px; font-weight: 650; line-height: 1.35; letter-
 .allocation:has(#items:empty) { align-self: start }
 .asset { gap: 8px; min-height: 67px; border-bottom: 1px solid var(--line) }
 .asset:last-child { border: 0 }
+.asset-weight { display: grid; justify-items: center; gap: 4px }
+.draw-link { font-size: 12px; gap: 4px; min-height: 28px }
+.draw-link svg { width: 14px; height: 14px }
+#redraw { align-self: end; height: 42px; border-radius: 10px; color: var(--blue) }
 .edit { flex: 1; justify-content: flex-start; min-width: 0; gap: 12px; text-align: left; font-size: 15px; font-weight: 550; align-self: stretch; white-space: normal }
 .mark { display: inline-grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 50%; background: color-mix(in srgb, var(--color) 11%, white); color: var(--color); transition: transform .25s }
 .edit:hover .mark { transform: scale(1.07) }
@@ -187,8 +220,22 @@ small { display: block; color: var(--muted); margin-top: 3px; font-size: 12px; l
 .weight { height: 34px; width: 81px; padding: 0 9px; font-size: 13px }
 .weight input { font-size: 16px }
 .more { color: #919197; align-self: stretch }
-#add { margin-top: 10px; height: 40px; width: 100%; color: var(--blue); background: #eef6ff; border: none; border-radius: 12px }
+.allocation-actions { display: flex; align-items: center; gap: 18px; margin-top: 10px }
+#add { flex: 1; height: 40px; color: var(--blue); background: #eef6ff; border: none; border-radius: 12px }
 #add:hover:not(:disabled) { background: #def }
+#presets, #undo { font-size: 13px; gap: 3px; min-height: 31px }
+#applied { margin-top: 8px; font-size: 12px; padding: 2px 10px; color: var(--muted); background: #eef6ff; border-radius: 10px }
+dialog:has(#presetList) { width: min(558px, 95%) }
+#presetList { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px }
+#presetList button { background: var(--gray); border: 0; padding: 0 8px; font-size: 13px }
+#presetList [aria-pressed=true] { background: var(--blue); color: white }
+.preset-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); font-weight: 550 }
+.preset-row b { margin-left: auto; font-size: 16px }
+#fields .preset-risk { background: var(--gray); padding: 10px 14px; border-radius: 12px; color: var(--text) }
+@media (max-width: 520px) {
+  #presetList { grid-template-columns: repeat(2, 1fr) }
+  .preset-row { gap: 8px; font-size: 13px }
+}
 
 .details { margin-top: var(--gap); padding: 0 30px }
 .table-top { height: 76px }
@@ -271,6 +318,37 @@ dialog:has(#library:not([hidden])) { width: min(560px, 95%) }
 #fields summary { margin-top: 12px; font-size: 13px }
 #choices .limited, #fields .limited { color: #995008 }
 #library p { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 13px }
+
+#drawModal { width: min(684px, 95%); padding: clamp(16px, 4vw, 28px) }
+#drawReset { min-height: 36px }
+.draw-caption, #drawHelp, .draw-preview { color: var(--muted); font-size: 13px; line-height: 1.6 }
+.draw-caption { margin: 13px 0 22px }
+#drawValue { color: var(--blue) }
+.plot-area { display: grid; grid-template-columns: 44px 1fr; gap: 10px; margin-right: 8px; font-size: 12px; color: var(--muted) }
+#xTicks { grid-column: 2; display: flex; justify-content: space-between }
+#yTicks { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; margin: -8px 0 }
+#pad { position: relative; height: clamp(160px, 32dvh, 268px); background: #f7faff; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair }
+#pad > * { pointer-events: none }
+#pad > svg { width: 100%; height: 100%; display: block }
+#pad path, #pad polyline { fill: none; stroke: #dfe7f1; vector-effect: non-scaling-stroke }
+#pad .zero { stroke: #8999ad; stroke-dasharray: 5 4 }
+#pad polyline { stroke: var(--curve); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round }
+#sketchTail { stroke-dasharray: 4 4; opacity: .6 }
+#padHint { position: absolute; top: 42%; left: 50%; transform: translate(-50%,-50%); display: flex; align-items: center; gap: 6px; color: var(--blue); white-space: nowrap; font-size: 14px }
+#padHint svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8 }
+#drawCursor { position: absolute; transform: translate(-50%, -50%); background: var(--curve); width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 5px #087bff22 }
+#drawHelp { margin-top: 14px }
+.draw-preview { margin-top: 16px; padding: 14px; border-radius: 14px; background: var(--gray); position: relative }
+#drawStats { display: grid; grid-template-columns: 1.45fr 1fr 1fr .8fr; gap: 10px }
+#drawStats b { display: block; color: var(--text); font-size: 17px; overflow-wrap: anywhere }
+#drawStats #drawDD { color: var(--loss) }
+#drawError { position: absolute; inset: 0; display: grid; place-items: center; padding-inline: 12px; text-align: center }
+@media (max-width: 560px) {
+  #drawStats { grid-template-columns: 1.3fr 1fr; gap: 6px }
+  #drawStats b { font-size: 15px }
+  .plot-area { grid-template-columns: 35px 1fr; gap: 8px; font-size: 11px }
+  .draw-caption, #drawHelp, .draw-preview { font-size: 12px }
+}
 
 @keyframes arrive { from { opacity: 0; transform: translateY(8px) } }
 @media (prefers-reduced-motion: no-preference) {
@@ -371,6 +449,8 @@ dialog:has(#library:not([hidden])) { width: min(560px, 95%) }
   #tabs { height: 52px }
 }
 @media (max-width: 380px) {
+  #views button { padding: 0 8px }
+  #pieLegend > * { font-size: 12px; gap: 5px }
   nav svg, #dates svg { display: none }
   .controls button, #series button { padding: 0 8px }
   .performance, .allocation, .details { padding-inline: 14px }

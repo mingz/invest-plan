@@ -65,13 +65,26 @@
     <noscript>此工作台需要启用 JavaScript。</noscript>
     <div class="grid">
       <section class="allocation">
-        <div class="between"><h2>资产配置</h2><button id="resetPlan" class="plain"><svg><use href="#reset"/></svg>重置示例</button></div>
+        <div class="between"><h2>资产配置</h2><button id="presets" class="link">常见方案<svg><use href="#arrow"/></svg></button></div>
+        <div id="applied" class="between" hidden><span></span><button id="undo" class="link">撤销应用</button></div>
         <label class="capital">投资本金<span>¥<input id="amount" inputmode="decimal" aria-label="投资本金（人民币元）"></span></label>
-        <div class="between split"><span id="sum"></span><button class="link" id="equal">等权分配</button></div>
+        <div class="between split">
+          <div class="switch" id="views" aria-label="资产配置视图">
+            <button data-view="list" aria-pressed="true">列表</button>
+            <button data-view="pie" aria-pressed="false">饼图</button>
+          </div>
+          <span id="sum"></span><button class="link" id="equal">等权分配</button>
+        </div>
         <div id="bar" aria-hidden="true"></div>
         <div id="reserve" class="between" aria-live="polite"></div>
         <div id="items"></div>
-        <button id="add"><svg><use href="#plus"/></svg>添加标的</button>
+        <div id="pieView" hidden>
+          <svg viewBox="-101 -101 202 202" id="pie" role="img" aria-label="按计划本金配置比例绘制，详细金额见下方图例"></svg>
+          <div id="pieLegend"></div>
+        </div>
+        <div class="allocation-actions"><button id="add"><svg><use href="#plus"/></svg>添加标的</button>
+          <button id="resetPlan" class="plain"><svg><use href="#reset"/></svg>重置示例</button>
+        </div>
       </section>
       <section class="performance">
         <div id="waiting" role="status">正在读取本地行情…</div>
@@ -127,6 +140,41 @@
         <button class="primary" id="confirm">保存</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="drawModal" aria-labelledby="drawTitle">
+    <div class="between">
+      <h2 id="drawTitle"></h2>
+      <button type="button" class="link" id="drawReset"><svg><use href="#reset"/></svg>重画</button>
+    </div>
+    <div class="between draw-caption"><span id="drawRange"></span><strong id="drawValue"></strong></div>
+    <div class="plot-area">
+      <div id="yTicks"></div>
+      <div id="pad" role="img" aria-label="按时间拖动绘制相对期初的涨跌幅" aria-describedby="drawHelp">
+        <svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 0H1000M0 50H1000M0 150H1000M0 200H1000M250 0V200M500 0V200M750 0V200"/>
+          <path class="zero" d="M0 100H1000"/>
+          <polyline id="sketchLine"/>
+          <polyline id="sketchTail"/>
+        </svg>
+        <span id="padHint"><svg><use href="#pen"/></svg>拖动绘制走势</span>
+        <i id="drawCursor" hidden></i>
+      </div>
+      <div id="xTicks"></div>
+    </div>
+    <p id="drawHelp">首日固定 0%，连至起笔点。回划覆盖经过的日期，未画到的尾段保持最后水平。重新落笔会重画整条走势。</p>
+    <div class="draw-preview" aria-live="polite">
+      <div id="drawStats">
+        <div>组合期末资产<b id="drawBalance"></b></div>
+        <div>组合收益率<b id="drawRate"></b></div>
+        <div>最大回撤<b id="drawDD"></b></div>
+        <div>本项交易<b id="drawCount"></b></div>
+      </div>
+      <span id="drawError"></span>
+    </div>
+    <div class="actions">
+      <button type="button" id="drawCancel">取消</button>
+      <button type="button" id="drawApply" class="primary">应用走势</button>
+    </div>
   </dialog>
 </body>
 </html>

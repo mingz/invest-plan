@@ -2,7 +2,8 @@ import { assets, catalog } from './catalog.mjs';
 
 export const years = [2025, 2024, 2023];
 export const strategies = { monthly: '按月定投', grid: '涨卖跌买', hold: '一次买入' };
-export const paths = { steady: '匀速变化', dip: '先跌后涨', peak: '先涨后跌', wave: '震荡变化' };
+export const paths = { steady: '匀速变化', dip: '先跌后涨', peak: '先涨后跌', wave: '震荡变化', drawn: '手绘走势' };
+export const drawLimit = 60;
 export const months = p => p.to - p.from + 1;
 export const period = p => `${p.year} 年 ${p.from}–${p.to} 月`;
 export const modeLabel = p => p.mode === 'history' ? '历史回测' : '假设情景';
@@ -19,6 +20,37 @@ export function example() {
     items: [position('518880', 20, 'monthly', 8), position('US13W', 20, 'monthly', 4),
       position('510300', 20, 'grid', 12), position('513500'), position('513100', 20, 'grid', 15)] };
 }
+
+export const presets = [
+  {
+    name: '固收+',
+    idea: '以 5 年国债为主，搭配可转债和分批买入的 A 股，保留少量现金。',
+    risk: '国债 ETF 会随利率波动，可转债也受股价和信用风险影响，不保本。',
+    items: [position('511010', 70, 'hold', 3), position('511380', 10, 'hold', 5),
+      position('510300', 15, 'monthly', 8)],
+  },
+  {
+    name: '杠铃策略',
+    idea: '80% 放在短期美债与现金，另 20% 分批配置两类成长股指数。',
+    risk: '短债按 4 周贴现报价滚动估值，假设汇率固定。成长股可能同步大幅下跌。',
+    items: [position('US4W', 70, 'hold', 3), position('588000', 10, 'monthly', 12),
+      position('513100', 10, 'monthly', 10)],
+  },
+  {
+    name: '股债 60/40',
+    idea: '60% 股票由中美宽基平分，40% 配置中国 10 年国债，期初一次建仓。',
+    risk: '用人民币基金代理股债，不做再平衡。利率上升时股债可能同跌，海外净值也受汇率影响。',
+    items: [position('510300', 30, 'hold', 8), position('513500', 30, 'hold', 10),
+      position('511260', 40, 'hold', 3)],
+  },
+  {
+    name: '永久组合',
+    idea: '股票、国债、黄金、现金各占四分之一，分散单一市场的风险。',
+    risk: '用中国 10 年国债 ETF 近似长债、无息现金代替短票，久期与经典版本不同，不做再平衡。',
+    items: [position('510300', 25, 'hold', 8), position('511260', 25, 'hold', 3),
+      position('518880', 25, 'hold', 6)],
+  },
+];
 
 export function fraction(text) {
   if (typeof text !== 'string' || !/^\d{1,6}(?:\/\d{1,6}|(?:\.\d{1,6})?%?)?$/.test(text)) return NaN;
@@ -51,7 +83,9 @@ function shape(value, template) {
 }
 
 export function validateItem(i) {
-  check(shape(i, position('')) && typeof i.code === 'string' && Object.hasOwn(assets, i.code), '标的或参数不完整');
+  const template = position('');
+  if (i?.path === 'drawn') template.sketch = [];
+  check(shape(i, template) && typeof i.code === 'string' && Object.hasOwn(assets, i.code), '标的或参数不完整');
   check(range(i.weight, 0.01, 100), '配置比例须大于 0 且不超过 100%，最多两位小数');
   check(typeof i.strategy === 'string' && Object.hasOwn(strategies, i.strategy), '未知的投资策略');
   check(Number.isInteger(i.installments) && i.installments >= 0 && i.installments <= 12, '定投期数须为 0 至 12 的整数');
@@ -62,6 +96,11 @@ export function validateItem(i) {
   }
   check(range(i.change, -99, 1000) && typeof i.path === 'string' && Object.hasOwn(paths, i.path),
     '请选择有效走势，区间涨跌幅须在 -99% 至 1000% 之间');
+  if (i.path === 'drawn') {
+    check(Array.isArray(i.sketch) && i.sketch.length >= 2 && i.sketch.length <= 262 &&
+      i.sketch[0] === 0 && i.sketch.at(-1) === i.change &&
+      i.sketch.every(v => range(v, -drawLimit, drawLimit)), '手绘数据无效，请重新绘制走势');
+  }
 }
 
 export function validate(p) {
@@ -91,7 +130,7 @@ export function rule(i, p) {
   return `首投 ${i.initial}，涨 ${i.rise}% 卖持仓的 ${i.sell}，跌 ${i.fall}% 买预算的 ${i.buy}`;
 }
 
-function weekdays(p) {
+export function weekdays(p) {
   const dates = [];
   for (let t = Date.UTC(p.year, p.from - 1, 1); t < Date.UTC(p.year, p.to, 1); t += 86400000) {
     const day = new Date(t);
@@ -100,8 +139,22 @@ function weekdays(p) {
   return dates;
 }
 
+// Samples are equally spaced in simulation time, independent of screen pixels.
+export function resample(samples, length) {
+  if (samples.length === length) return samples.slice();
+  return Array.from({ length }, (_, k) => {
+    const t = k * (samples.length - 1) / (length - 1);
+    const a = samples[Math.floor(t)], b = samples[Math.ceil(t)];
+    return a + (b - a) * (t - Math.floor(t));
+  });
+}
+
 function scenario(p, i) {
   const dates = weekdays(p);
+  if (i.path === 'drawn') {
+    const changes = resample(i.sketch, dates.length);
+    return dates.map((day, k) => [day, 100 + changes[k]]);
+  }
   const end = 1 + i.change / 100;
   return dates.map((day, k) => {
     const x = k / (dates.length - 1);
@@ -227,7 +280,11 @@ export function markdown(p, result) {
   validate(p);
   const rows = p.items.map((i, k) => {
     const { name, description } = assets[i.code];
-    const assumption = p.mode === 'scenario' ? `；${paths[i.path]}，区间 ${i.change}%` : '';
+    let assumption = p.mode === 'scenario' ? `；${paths[i.path]}，区间 ${i.change}%` : '';
+    if (p.mode === 'scenario' && i.path === 'drawn') {
+      const values = resample(i.sketch, result.curve.length);
+      assumption += `（相对期初最低 ${percent(Math.min(...values) / 100)}，最高 ${percent(Math.max(...values) / 100)}）`;
+    }
     return `| ${name}（${description} · ${i.code}） | ${i.weight}% | ${money(result.holdings[k].budget)} | ${rule(i, p)}${assumption} | ${money(result.holdings[k].value)} |`;
   });
   const { amount, weight } = result.reserve;
@@ -242,7 +299,7 @@ ${rows.join('\n')}
 
 期末资产 ¥${money(result.value)}，收益 ¥${money(result.profit)}，区间收益率 ${percent(result.rate)}，最大回撤 ${percent(result.drawdown)}。
 
-${p.mode === 'history' ? `口径：人民币 ETF / LOF 每日单位净值（公开披露，经天天基金核对），QDII 净值已含汇率影响。美债按所选期限的美国财政部每日贴现报价和固定汇率模拟滚动，不是基金实价。净值含基金内费，除息应收单列不复投。` : '纯假设：周一至周五按人民币计，起点 100，不另计汇率、分红或拆股；中点低于两端较低值或高于较高值 25%，震荡为线性趋势叠加三轮 15% 正弦波。不是历史行情或预测。'}
+${p.mode === 'history' ? `口径：人民币 ETF / LOF 每日单位净值（公开披露，经天天基金核对），QDII 净值已含汇率影响。美债按所选期限的美国财政部每日贴现报价和固定汇率模拟滚动，不是基金实价。净值含基金内费，除息应收单列不复投。` : '纯假设：周一至周五按人民币计，起点 100，不另计汇率、分红或拆股。手绘走势按相对期初涨跌幅逐日取值；先跌后涨或先涨后跌的中点低于两端较低值或高于较高值 25%，震荡为线性趋势叠加三轮 15% 正弦波。不是历史行情或预测。'}
 
 各项现金独立、不计息；定投从首月起。涨跌相对上次成交价，达阈值后于该项下一报价日成交，买入不超可用现金，不做空。可持碎份，不计额外交易费、税和滑点。收益含未投资金，未强制平仓。仅供模拟，不构成投资建议。
 

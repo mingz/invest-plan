@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { example, markdown, parsePlan, position, simulate, years } from '../plan.mjs';
 import { catalog, searchCatalog } from '../catalog.mjs';
+import { stroke } from '../sketch.mjs';
 
 const quotes = y => JSON.parse(readFileSync(new URL(`../data/${y}.json`, import.meta.url)));
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
@@ -165,4 +166,45 @@ test('every historical instrument covers each month; every Treasury term uses it
   const p = { ...single(), items: [position('US52W', 100, 'hold')] };
   const r = simulate(p, { US52W: days([4, 5])['510300'] });
   close(r.value, 900 * (36000 - 5 * 363) / (36000 - 4 * 364));
+});
+
+test('partial strokes interpolate from zero, hold the tail and overwrite crossed days', () => {
+  const write = stroke(9);
+  assert.deepEqual(write(0.5, 0.25).samples, [0, 7.5, 15, 22.5, 30, 30, 30, 30, 30]);
+  write(0.75, 0.5);
+  assert.deepEqual(write(0.5, 2).samples, [0, 7.5, 15, 22.5, -60, -30, 0, 0, 0]);
+  assert.deepEqual(write(1.2, -1).samples, [0, 7.5, 15, 22.5, -60, -30, 0, 30, 60]);
+  assert.equal(write(-1, 1).samples[0], 0);
+});
+
+test('same endpoint, different path changes trades and drawdown but not the reserve', () => {
+  const p = { ...example(), mode: 'scenario', items: [position('510300', 80, 'grid', 0)] };
+  const flat = simulate(p);
+  Object.assign(p.items[0], { path: 'drawn', sketch: [0, 30, -30, 0] });
+  const r = simulate(p);
+  assert.equal(flat.trades.length, 1);
+  assert.ok(r.trades.some(t => t.type === '卖出') && r.trades.some(t => t.reason === '下跌加仓'));
+  assert.ok(r.drawdown < flat.drawdown);
+  assert.equal(r.holdings[0].price, flat.holdings[0].price);
+  assert.equal(r.reserve.amount, 20000);
+  const restored = parsePlan(markdown(p, r));
+  assert.deepEqual(simulate(restored), r);
+  restored.from = 12;
+  const shorter = simulate(restored);
+  assert.equal(shorter.holdings[0].price, 100);
+  assert.ok(shorter.drawdown < 0);
+  assert.equal(simulate({ ...p, mode: 'history' }, quotes(2025)).holdings[0].price, 4.7536);
+});
+
+test('drawings drive monthly purchases independently and reject damaged data', () => {
+  const p = { ...example(), mode: 'scenario', to: 3, items: [
+    { ...position('518880', 50, 'monthly', 0), path: 'drawn', sketch: [0, -50, 0] },
+    { ...position('US13W', 50, 'monthly', 0), path: 'drawn', sketch: [0, 50, 0] },
+  ] };
+  const r = simulate(p);
+  assert.ok(r.holdings[0].value > 50000 && r.holdings[1].value < 50000);
+  for (const sketch of [null, [], [0], [1, 0], [0, -100, 0], [0, '1', 0], [0, 5], Array(263).fill(0)]) {
+    p.items[0].sketch = sketch;
+    assert.throws(() => simulate(p), /手绘/);
+  }
 });
