@@ -1,11 +1,5 @@
-export const funds = {
-  '518880': ['黄金', '华安黄金 ETF', '#ed9d09'],
-  US13W: ['美国国债', '13 周国库券滚动代理', '#3183ef'],
-  '510300': ['沪深300', '华泰柏瑞沪深300 ETF', '#10ac91'],
-  '513500': ['标普500', '博时标普500 ETF', '#8865e9'],
-  '513100': ['纳斯达克100', '国泰纳斯达克100 ETF', '#f06170'],
-  '510500': ['中证500', '南方中证500 ETF', '#169dc1'],
-};
+import { assets, catalog } from './catalog.mjs';
+
 export const years = [2025, 2024, 2023];
 export const strategies = { monthly: '按月定投', grid: '涨卖跌买', hold: '一次买入' };
 export const paths = { steady: '匀速变化', dip: '先跌后涨', peak: '先涨后跌', wave: '震荡变化' };
@@ -33,14 +27,21 @@ export function fraction(text) {
   return n / d;
 }
 
-export const total = items => Math.round(items.reduce((n, i) => n + i.weight, 0) * 100) / 100;
+// Keep allocations in basis points. Only round money for display.
+const allocated = items => items.reduce((sum, i) => sum + Math.round(i.weight * 100), 0);
+export const total = items => allocated(items) / 100;
+
+export function reserveFor(p) {
+  const points = 10000 - allocated(p.items);
+  return { weight: points / 100, amount: p.amount * points / 10000 };
+}
 
 function check(ok, error) {
   if (!ok) throw new Error(error);
 }
 
-function range(n, min, max) {
-  return Number.isFinite(n) && n >= min && n <= max && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
+export function range(n, min, max) {
+  return Number.isFinite(n) && n >= min && n <= max && +n.toFixed(2) === n;
 }
 
 function shape(value, template) {
@@ -50,7 +51,7 @@ function shape(value, template) {
 }
 
 export function validateItem(i) {
-  check(shape(i, position('')) && typeof i.code === 'string' && Object.hasOwn(funds, i.code), '标的或参数不完整');
+  check(shape(i, position('')) && typeof i.code === 'string' && Object.hasOwn(assets, i.code), '标的或参数不完整');
   check(range(i.weight, 0.01, 100), '配置比例须大于 0 且不超过 100%，最多两位小数');
   check(typeof i.strategy === 'string' && Object.hasOwn(strategies, i.strategy), '未知的投资策略');
   check(Number.isInteger(i.installments) && i.installments >= 0 && i.installments <= 12, '定投期数须为 0 至 12 的整数');
@@ -71,10 +72,14 @@ export function validate(p) {
   check(p.mode === 'history' ? years.includes(p.year) :
     p.mode === 'scenario' && Number.isInteger(p.year) && p.year >= 2000 && p.year <= 2100, '不支持的模式或年份');
   check(Number.isInteger(p.from) && Number.isInteger(p.to) && p.from >= 1 && p.to <= 12 && p.from <= p.to, '请选择同年内有效的起止月份');
-  check(Array.isArray(p.items) && p.items.length && p.items.length <= Object.keys(funds).length, '请配置有效数量的标的');
+  check(Array.isArray(p.items) && p.items.length <= catalog.length, '请配置有效数量的标的');
   p.items.forEach(validateItem);
   check(new Set(p.items.map(i => i.code)).size === p.items.length, '请勿重复配置同一标的');
-  check(total(p.items) === 100, '配置比例合计须为 100%');
+  check(total(p.items) <= 100, `已配置 ${total(p.items)}%，合计不能超过 100%`);
+  if (p.mode === 'history') {
+    const stocks = p.items.filter(i => assets[i.code].kind === 'stock');
+    check(!stocks.length, `${stocks.map(i => assets[i.code].name).join('、')}仅支持情景模拟，暂无历史日线`);
+  }
 }
 
 export function rule(i, p) {
@@ -86,12 +91,17 @@ export function rule(i, p) {
   return `首投 ${i.initial}，涨 ${i.rise}% 卖持仓的 ${i.sell}，跌 ${i.fall}% 买预算的 ${i.buy}`;
 }
 
-function scenario(p, i) {
+function weekdays(p) {
   const dates = [];
   for (let t = Date.UTC(p.year, p.from - 1, 1); t < Date.UTC(p.year, p.to, 1); t += 86400000) {
     const day = new Date(t);
     if (day.getUTCDay() % 6) dates.push(day.toISOString().slice(0, 10));
   }
+  return dates;
+}
+
+function scenario(p, i) {
+  const dates = weekdays(p);
   const end = 1 + i.change / 100;
   return dates.map((day, k) => {
     const x = k / (dates.length - 1);
@@ -105,15 +115,14 @@ function scenario(p, i) {
   });
 }
 
-// Reinvest at constant 91-day maturity. Mark the old bill at its remaining tenor
-// using today's quoted 13-week discount rate (flat short-end approximation).
-function rollingBills(rows) {
+// Mark the old bill at its remaining tenor using today's constant-term rate.
+function rollingBills(rows, tenor) {
   let nav = 100;
   return rows.map(([date, rate], k) => {
     if (k) {
       const [last, prev] = rows[k - 1];
       const days = (Date.parse(date) - Date.parse(last)) / 86400000;
-      nav *= (1 - rate * (91 - days) / 36000) / (1 - prev * 91 / 36000);
+      nav *= (1 - rate * (tenor - days) / 36000) / (1 - prev * tenor / 36000);
     }
     return [date, nav];
   });
@@ -122,7 +131,8 @@ function rollingBills(rows) {
 function calendar(p, i, data) {
   if (p.mode === 'scenario') return scenario(p, i);
   const rows = data?.[i.code];
-  const error = `${funds[i.code][0]} 的历史行情缺失或无效`;
+  const asset = assets[i.code];
+  const error = `${asset.name} 的历史行情缺失或无效`;
   check(Array.isArray(rows), error);
   const selected = rows.filter(([date, price, dividend = 0], k) => {
     check(/^\d{4}-\d{2}-\d{2}$/.test(date) && +date.slice(0, 4) === p.year &&
@@ -132,15 +142,19 @@ function calendar(p, i, data) {
     return m >= p.from && m <= p.to;
   });
   check(new Set(selected.map(([d]) => d.slice(5, 7))).size === months(p), error);
-  return i.code === 'US13W' ? rollingBills(selected) : selected;
+  return asset.kind === 'bill' ? rollingBills(selected, asset.days) : selected;
 }
 
 export function simulate(p, data) {
   validate(p);
+  const reserve = reserveFor(p);
   const events = new Map();
+  if (!p.items.length) {
+    for (const date of weekdays(p)) events.set(date, []);
+  }
   const trades = [], curve = [];
   const holdings = p.items.map(i => {
-    const budget = p.amount * i.weight / 100;
+    const budget = p.amount * Math.round(i.weight * 100) / 10000;
     const h = { code: i.code, budget, cash: budget, units: 0, price: 0, reference: 0, count: 0, payouts: 0 };
     for (const [date, price, dividend] of calendar(p, i, data)) {
       if (!events.has(date)) events.set(date, []);
@@ -194,7 +208,7 @@ export function simulate(p, data) {
         h.pending = { amount: h.budget * fraction(i.buy), signal, reason: '下跌加仓' };
       }
     }
-    let value = 0;
+    let value = reserve.amount;
     for (const h of holdings) {
       h.value = h.cash + h.units * h.price + h.payouts;
       value += h.value;
@@ -206,33 +220,35 @@ export function simulate(p, data) {
     curve.push({ date, value, rate: value / p.amount - 1, dd });
   }
   const { value, rate } = curve.at(-1);
-  return { holdings, trades, curve, value, rate, profit: value - p.amount, drawdown };
+  return { holdings, reserve, trades, curve, value, rate, profit: value - p.amount, drawdown };
 }
 
 export function markdown(p, result) {
   validate(p);
   const rows = p.items.map((i, k) => {
-    const [name, proxy] = funds[i.code];
+    const { name, description } = assets[i.code];
     const assumption = p.mode === 'scenario' ? `；${paths[i.path]}，区间 ${i.change}%` : '';
-    return `| ${name}（${proxy} · ${i.code}） | ${i.weight}% | ${money(p.amount * i.weight / 100)} | ${rule(i, p)}${assumption} | ${money(result.holdings[k].value)} |`;
+    return `| ${name}（${description} · ${i.code}） | ${i.weight}% | ${money(result.holdings[k].budget)} | ${rule(i, p)}${assumption} | ${money(result.holdings[k].value)} |`;
   });
+  const { amount, weight } = result.reserve;
+  rows.push(`| 现金储备 | ${weight}% | ${money(amount)} | 未分配本金，独立保留，不计息、不交易 | ${money(amount)} |`);
   return `# ${p.name.replace(/[\\*_#[\]!|]/g, '\\$&')}
 
 ${period(p)} · ${modeLabel(p)} · 本金 ¥${money(p.amount)}
 
-| 标的（代理） | 比例 | 预算（元） | 交易计划 | 期末（元） |
+| 标的（品种或代理） | 比例 | 预算（元） | 交易计划 | 期末（元） |
 | --- | ---: | ---: | --- | ---: |
 ${rows.join('\n')}
 
 期末资产 ¥${money(result.value)}，收益 ¥${money(result.profit)}，区间收益率 ${percent(result.rate)}，最大回撤 ${percent(result.drawdown)}。
 
-${p.mode === 'history' ? `口径：人民币 ETF 每日单位净值（公开披露，经天天基金核对），QDII 净值已含汇率影响。美国财政部 13 周券贴现日报价按固定汇率模拟 91 天滚动，不是基金实价。净值含基金内费，除息应收单列不复投。` : '纯假设：工作日模拟，起点 100，无分红；中点低于两端较低值或高于较高值 25%，震荡为线性趋势叠加三轮 15% 正弦波。不是历史行情或预测。'}
+${p.mode === 'history' ? `口径：人民币 ETF / LOF 每日单位净值（公开披露，经天天基金核对），QDII 净值已含汇率影响。美债按所选期限的美国财政部每日贴现报价和固定汇率模拟滚动，不是基金实价。净值含基金内费，除息应收单列不复投。` : '纯假设：周一至周五按人民币计，起点 100，不另计汇率、分红或拆股；中点低于两端较低值或高于较高值 25%，震荡为线性趋势叠加三轮 15% 正弦波。不是历史行情或预测。'}
 
 各项现金独立、不计息；定投从首月起。涨跌相对上次成交价，达阈值后于该项下一报价日成交，买入不超可用现金，不做空。可持碎份，不计额外交易费、税和滑点。收益含未投资金，未强制平仓。仅供模拟，不构成投资建议。
 
 ## 可导入配置
 
-重新导入时以此配置为准，表格和结果将重新生成。
+重新导入时以此配置为准，表格和结果将重新生成。现金储备按 100% 减去标的权重合计自动计算，不占用各策略的待投余额。
 
 \`\`\`invest-plan-v1
 ${JSON.stringify(p, null, 2)}

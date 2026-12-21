@@ -167,6 +167,15 @@ h2, #tabs button { font-size: 21px; font-weight: 650; line-height: 1.35; letter-
 .split b { margin-left: 3px; font-weight: 600 }
 #bar { display: flex; height: 7px; gap: 3px; margin: 11px 0 10px; overflow: hidden; border-radius: 5px }
 #bar i { background: var(--line) }
+#bar:empty { background: #ffebed }
+#reserve { color: var(--muted); font-size: 13px; min-height: 26px; flex-wrap: wrap; gap: 4px }
+#reserve span { display: inline-flex; align-items: center; gap: 6px }
+#reserve svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7 }
+#reserve b { font-weight: 550; color: var(--text) }
+#reserve.loss { color: var(--loss) }
+.mark.cash { --color: var(--muted) }
+#items { max-height: 430px; overflow: auto; scrollbar-width: thin }
+.allocation:has(#items:empty) { align-self: start }
 .asset { gap: 8px; min-height: 67px; border-bottom: 1px solid var(--line) }
 .asset:last-child { border: 0 }
 .edit { flex: 1; justify-content: flex-start; min-width: 0; gap: 12px; text-align: left; font-size: 15px; font-weight: 550; align-self: stretch; white-space: normal }
@@ -227,6 +236,41 @@ form { padding: 26px }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 .actions { margin-top: 20px; gap: 10px; justify-content: flex-end }
 #remove { margin-right: auto }
+dialog:has(#library:not([hidden])) { width: min(560px, 95%) }
+#library:not([hidden]) ~ .actions { display: none }
+.search { display: flex; align-items: center; background: var(--gray); border-radius: 12px; padding: 0 12px; margin: 18px 0 14px }
+.search svg { width: 20px; height: 20px; stroke: var(--muted); stroke-width: 1.8; fill: none }
+#query { border: none; padding: 0 8px; font-size: 16px; appearance: none }
+#categories { display: flex; gap: 6px; flex-wrap: wrap }
+#categories button { flex: 1; height: 34px; font-size: 13px; border: none; padding: 0 11px; background: var(--gray) }
+#categories button[aria-pressed=true] { background: var(--blue); color: white }
+.library-status { margin: 11px 0 4px; color: var(--muted); font-size: 13px }
+.library-status label { display: flex; align-items: center; gap: 6px; cursor: pointer; min-height: 30px }
+#historyOnly { width: 16px; height: 16px; accent-color: var(--blue); margin: 0 }
+#choices { overflow: auto; height: min(380px, 45dvh); scrollbar-width: thin; overscroll-behavior: contain }
+#choices button, #choose {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding: 10px 4px;
+  gap: 10px;
+  min-height: 63px;
+  height: auto;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+#choices button:hover:not(:disabled) { background: #f6f9ff }
+#choices button:focus-visible { outline-offset: -3px }
+#choices button > span:nth-child(2), #choose > span:nth-child(2) { flex: 1; color: var(--text); font-weight: 600 }
+#choices span small:first-child { display: inline; margin-left: 4px }
+#choices button > small { padding: 4px 7px; border-radius: 7px; font-size: 11px; white-space: nowrap; margin: 0; background: var(--gray) }
+#choices button > svg { color: #92929d; width: 14px }
+#choose, #fields summary { color: var(--blue); cursor: pointer }
+#fields summary { margin-top: 12px; font-size: 13px }
+#choices .limited, #fields .limited { color: #995008 }
+#library p { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 13px }
 
 @keyframes arrive { from { opacity: 0; transform: translateY(8px) } }
 @media (prefers-reduced-motion: no-preference) {
@@ -311,6 +355,12 @@ form { padding: 26px }
   form { padding: 20px }
 }
 @media (max-width: 480px) {
+  #categories button { flex-basis: 20%; padding: 0 6px }
+  #choices button { gap: 6px }
+  #choices button > svg { display: none }
+  #choices { height: min(345px, 42dvh) }
+  .actions { flex-wrap: wrap }
+  #query::placeholder { font-size: 13px }
   #guide svg { display: none }
   nav { gap: 12px }
   nav button { padding: 0 10px }

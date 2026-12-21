@@ -36,12 +36,14 @@ function draw() {
   const format = n => field === 'value' ? `¥${money(n)}` : percent(n);
   const values = curve.map(r => r[field]);
   const min = Math.min(...values, base), max = Math.max(...values, base);
-  const span = Math.max(max - min, base * 1e-6, 0.0001);
+  const flat = min === max;
+  const span = flat ? (base || 1) * 0.04 : Math.max(max - min, base * 1e-6, 0.0001);
   const raw = span / 5;
   const scale = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(n => n * scale >= raw) * scale;
-  const low = Math.floor((min - span * 0.025) / step);
-  const high = red ? 0 : Math.ceil((max + span * 0.025) / step);
+  const margin = span * (flat ? 0.5 : 0.025);
+  const low = Math.floor((min - margin) / step);
+  const high = red ? 0 : Math.ceil((max + margin) / step);
   const tick = n => field === 'value' ? n.toLocaleString('en-US', { maximumFractionDigits: 4 }) :
     `${+(100 * n).toFixed(3)}%`;
   left = Math.ceil(Math.max(ctx.measureText(tick(low * step)).width, ctx.measureText(tick(high * step)).width)) + 13;

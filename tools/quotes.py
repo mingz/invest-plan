@@ -10,7 +10,14 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "data"
 YEARS = (2023, 2024, 2025)
-FUNDS = ("518880", "510300", "513500", "513100", "510500")
+FUNDS = (
+    "518880", "510300", "513500", "513100", "510500",
+    "510050", "159915", "588000", "512100", "510880", "512480", "512880", "512690",
+    "159920", "513180", "510900", "513330", "513060", "513120",
+    "513290", "161128", "513050", "513030",
+    "159980", "159985", "159981", "161226", "501018",
+    "511010", "511260", "511380",
+)
 
 
 def download(url):
@@ -38,7 +45,7 @@ def fund(code):
         if row["unitMoney"]:
             url = (f"https://api.fund.eastmoney.com/f10/lsjz?fundCode={code}"
                    f"&pageIndex=1&pageSize=1&startDate={date}&endDate={date}")
-            reply = subprocess.check_output(["curl", "-fsSL", "--retry", "2", url,
+            reply = subprocess.check_output(["curl", "-fsSL", "--retry", "2", "--max-time", "35", url,
                                              "-e", "https://fundf10.eastmoney.com/"])
             item = json.loads(reply)["Data"]["LSJZList"][0]
             if item["FSRQ"] != date or float(item["DWJZ"]) != row["y"] or "派现金" not in item["FHSP"]:
@@ -53,8 +60,13 @@ def bills(year):
            f"daily-treasury-rates.csv/{year}/all?type=daily_treasury_bill_rates"
            f"&field_tdr_date_value={year}&page&_format=csv")
     rows = csv.DictReader(download(url).splitlines())
-    return {datetime.strptime(r["Date"], "%m/%d/%Y").date().isoformat():
-            [float(r["13 WEEKS BANK DISCOUNT"])] for r in rows}
+    terms = (13, 4, 26, 52)
+    data = {f"US{weeks}W": [] for weeks in terms}
+    for row in rows:
+        date = datetime.strptime(row["Date"], "%m/%d/%Y").date().isoformat()
+        for weeks in terms:
+            data[f"US{weeks}W"].append([date, float(row[f"{weeks} WEEKS BANK DISCOUNT"])])
+    return {code: sorted(series) for code, series in data.items()}
 
 
 if __name__ == "__main__":
@@ -68,10 +80,10 @@ if __name__ == "__main__":
             [r[0] for r in rows] != dates for rows in data.values()
         ):
             raise ValueError(f"Check fund calendars in {year}")
-        data["US13W"] = [[day, *v] for day, v in sorted(bills(year).items())]
+        data.update(bills(year))
         if not 245 <= len(data["US13W"]) <= 253:
             raise ValueError(f"Check Treasury calendar in {year}")
-        print(year, len(dates), "NAVs per ETF,", len(data["US13W"]), "bill quotes")
+        print(year, len(dates), "NAVs per fund,", len(data["US13W"]), "quotes per bill tenor")
         blocks = [f'"{key}":[\n' + ",\n".join(json.dumps(row) for row in rows) + "\n]"
                   for key, rows in data.items()]
         (OUT / f"{year}.json").write_text("{\n" + ",\n".join(blocks) + "\n}\n")

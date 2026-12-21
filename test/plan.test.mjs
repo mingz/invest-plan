@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { example, markdown, parsePlan, position, simulate, years } from '../plan.mjs';
+import { catalog, searchCatalog } from '../catalog.mjs';
 
 const quotes = y => JSON.parse(readFileSync(new URL(`../data/${y}.json`, import.meta.url)));
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
@@ -91,4 +92,77 @@ test('bad configurations, unsupported versions and missing monthly quotes are re
     assert.throws(() => parsePlan(text));
   }
   assert.throws(() => simulate({ ...single(), to: 2 }, days([100, 120])), /历史行情/);
+});
+
+test('an 80% holding gaining 10% returns 8% on all capital in both modes', () => {
+  const p = { ...example(), to: 1, items: [position('510300', 80, 'hold', 10)] };
+  for (const mode of ['history', 'scenario']) {
+    p.mode = mode;
+    const r = simulate(p, mode === 'history' ? days([100, 80, 110]) : undefined);
+    assert.deepEqual(r.reserve, { weight: 20, amount: 20000 });
+    close(r.value, 108000);
+    close(r.rate, 0.08);
+    if (mode === 'history') close(r.drawdown, -0.16);
+    const md = markdown(p, r);
+    assert.match(md, /现金储备 \| 20% \| 20,000.00/);
+    assert.deepEqual(parsePlan(md), p);
+  }
+});
+
+test('strategy cash cannot spend the portfolio reserve even after repeated dips', () => {
+  const p = single();
+  p.items[0].weight = 50;
+  const r = simulate(p, days([100, 80, 75, 60, 55]));
+  assert.deepEqual(r.trades.map(t => t.amount), [300, 150]);
+  assert.equal(r.holdings[0].cash, 0);
+  assert.equal(r.reserve.amount, 450);
+  assert.equal(r.value, 450 + 5 * 55);
+});
+
+test('a cash-only plan needs no quotes, has no trades and round-trips', () => {
+  for (const mode of ['history', 'scenario']) {
+    const p = { ...example(), items: [], mode, year: 2024, from: 2, to: 2, amount: 123.45 };
+    const r = simulate(p);
+    assert.equal(r.reserve.weight, 100);
+    assert.equal(r.curve.length, 21);
+    assert.ok(r.curve.every(day => day.value === p.amount && day.dd === 0 && day.rate === 0));
+    assert.deepEqual(r.trades, []);
+    assert.deepEqual(parsePlan(markdown(p, r)), p);
+  }
+});
+
+test('basis point allocations distinguish a tiny reserve, exact coverage and excess', () => {
+  const p = { ...example(), mode: 'scenario', items: example().items.slice(0, 3) };
+  p.items.forEach(i => { i.weight = 33.33; });
+  assert.deepEqual(simulate(p).reserve, { weight: 0.01, amount: 10 });
+  p.items[0].weight = 33.34;
+  assert.equal(simulate(p).reserve.amount, 0);
+  for (const invalid of [33.35, -10, 0, 33.333, NaN, Infinity, '10']) {
+    p.items[0].weight = invalid;
+    assert.throws(() => simulate(p), /比例|超过/);
+  }
+});
+
+test('search by market, name or ticker; stocks never substitute a proxy in history', () => {
+  assert.deepEqual(searchCatalog('港股', '00700').map(a => a.name), ['腾讯控股']);
+  assert.equal(searchCatalog('美股', 'aApl')[0].name, '苹果');
+  assert.equal(searchCatalog('国内', '苹果').length, 0);
+  assert.ok(searchCatalog('ETF', '恒生科技').some(a => a.code === '513180'));
+  const p = { ...example(), items: [position('AAPL', 50)] };
+  assert.throws(() => simulate(p, quotes(2025)), /仅支持情景/);
+  p.mode = 'scenario';
+  assert.deepEqual(parsePlan(markdown(p, simulate(p))), p);
+});
+
+test('every historical instrument covers each month; every Treasury term uses its own tenor', () => {
+  const items = catalog.filter(a => a.kind !== 'stock').map(a => position(a.code, 1, 'monthly'));
+  for (const year of years) {
+    const data = quotes(year);
+    const r = simulate({ ...example(), year, items }, data);
+    assert.ok(r.holdings.every(h => h.count === 12 && h.value > 0));
+    assert.deepEqual(Object.keys(data).sort(), items.map(i => i.code).sort());
+  }
+  const p = { ...single(), items: [position('US52W', 100, 'hold')] };
+  const r = simulate(p, { US52W: days([4, 5])['510300'] });
+  close(r.value, 900 * (36000 - 5 * 363) / (36000 - 4 * 364));
 });
